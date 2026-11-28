@@ -13,12 +13,14 @@
   --brand-2: #17596c;
   --brand-soft: #e4f1f4;
   --accent: #c8792b;
-  --pour: #198754;
-  --pour-bg: #e3f4ea;
-  --contre: #d1352b;
-  --contre-bg: #fde8e6;
-  --abs: #6b6a8a;
-  --abs-bg: #ecebf4;
+  --pour: #1e8573;
+  --pour-bg: #e1f2ee;
+  --contre: #b84a30;
+  --contre-bg: #fbe9e3;
+  --abs: #77706a;
+  --abs-bg: #efece8;
+  /* diverging scale contre -> partagé -> pour (jauge, histogram) */
+  --g0: #c4553a; --g1: #e8a990; --g2: #d9d3ca; --g3: #8fcbbd; --g4: #1e8573;
   --note: #fdf6dd;
   --note-line: #f0dc93;
   --note-ink: #4f3f0c;
@@ -158,7 +160,7 @@ button { font: inherit; cursor: pointer; }
 
 /* thermometer */
 .thermo { display: flex; align-items: center; gap: 12px; padding: 10px 16px; font-size: 13px; color: var(--ink-3); font-weight: 600; border-bottom: 1px solid var(--line); }
-.gauge { flex: 1; max-width: 220px; height: 6px; border-radius: 999px; background: linear-gradient(90deg, #5fb58a, #e2b84a, #d0563f); position: relative; }
+.gauge { flex: 1; max-width: 220px; height: 6px; border-radius: 999px; background: linear-gradient(90deg, var(--g3), #e8c26a, var(--g0)); position: relative; }
 .gauge i { position: absolute; top: -4px; left: var(--v); width: 4px; height: 14px; border-radius: 2px; background: var(--ink); transform: translateX(-2px); }
 
 /* ---------- posts ---------- */
@@ -353,7 +355,7 @@ button.act:hover { background: var(--hover); color: var(--ink); }
 }
 
 /* ---------- position gauge ("jauge"), replaces the pour / contre / abstention buttons ---------- */
-.jauge { --track: linear-gradient(90deg, var(--contre) 0%, #e9a29b 30%, var(--abs) 50%, #93cfae 70%, var(--pour) 100%); display: grid; gap: 4px; max-width: 420px; }
+.jauge { --track: linear-gradient(90deg, var(--g0) 0%, var(--g1) 28%, var(--g2) 50%, var(--g3) 72%, var(--g4) 100%); display: grid; gap: 4px; max-width: 420px; }
 .jauge-ends { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; }
 .jauge-ends .lc { color: var(--contre); } .jauge-ends .la { color: var(--abs); } .jauge-ends .lp { color: var(--pour); }
 .jauge input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 8px; border-radius: 999px; background: var(--track); margin: 6px 0; cursor: pointer; }
@@ -378,14 +380,14 @@ button.act:hover { background: var(--hover); color: var(--ink); }
 .gchip.s-pour { background: var(--pour-bg); color: var(--pour); }
 .gchip.s-contre { background: var(--contre-bg); color: var(--contre); }
 .gchip.s-abs { background: var(--abs-bg); color: var(--abs); }
-.gmini { position: relative; width: 34px; height: 5px; border-radius: 999px; background: linear-gradient(90deg, var(--contre), var(--abs), var(--pour)); opacity: .9; }
+.gmini { position: relative; width: 34px; height: 5px; border-radius: 999px; background: linear-gradient(90deg, var(--g0), var(--g2), var(--g4)); }
 .gmini b { position: absolute; top: 50%; left: var(--x); width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: #fff; border: 2px solid currentColor; }
 .dist { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; align-items: end; height: 54px; }
 .dcol { display: flex; flex-direction: column; justify-content: flex-end; height: 100%; text-align: center; }
 .dcol i { display: block; height: var(--h); min-height: 2px; border-radius: 4px 4px 0 0; }
 .dcol small { font-size: 10.5px; color: var(--ink-3); margin-top: 2px; }
-.dcol.c0 i { background: var(--contre); } .dcol.c1 i { background: #e9a29b; } .dcol.c2 i { background: var(--abs); opacity: .6; }
-.dcol.c3 i { background: #93cfae; } .dcol.c4 i { background: var(--pour); }
+.dcol.c0 i { background: var(--g0); } .dcol.c1 i { background: var(--g1); } .dcol.c2 i { background: var(--g2); }
+.dcol.c3 i { background: var(--g3); } .dcol.c4 i { background: var(--g4); }
 .dist-axis { position: relative; display: flex; justify-content: space-between; font-size: 11.5px; color: var(--ink-3); margin-top: 2px; height: 18px; }
 .dist-axis .avg { position: absolute; left: var(--x); transform: translateX(-50%); font-weight: 700; color: var(--ink); white-space: nowrap; }
 .dist-axis .avg::before { content: "▲ "; font-size: 9px; }
