@@ -394,3 +394,15 @@ button.act:hover { background: var(--hover); color: var(--ink); }
   .act.agree span.agree-q { display: none; }
 }
 .stance-pick .jauge input[type=range] { position: static; opacity: 1; pointer-events: auto; }
+
+/* Synthèse citoyenne : meilleurs arguments de chaque groupe */
+.sa { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); display: grid; gap: 10px; }
+.sa-group h4 { margin: 0 0 4px; font-size: 13px; }
+.sa-group ul { margin: 0; padding-left: 18px; display: grid; gap: 5px; }
+.sa-group li { font-size: 14px; color: var(--ink-2); }
+.sa-srcs { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 6px; vertical-align: 1px; }
+.sa-src { border: 1px solid var(--line-2); background: var(--surface-2); color: var(--brand); border-radius: 999px; padding: 0 8px; font-size: 11.5px; font-weight: 600; line-height: 18px; }
+.sa-src:hover { background: var(--brand-soft); }
+.sa > small { margin-top: 0; }
+.post.flash { animation: sa-flash 1.6s ease-out; }
+@keyframes sa-flash { 0%, 30% { background: var(--brand-soft); } 100% { background: transparent; } }
