@@ -6,10 +6,8 @@ Tâche 1 : prédiction de la Valence et de l'Arousal de discours parlementaires,
 
 ```
 .
-├── data/
-│   ├── raw/          # données d'origine
-│   └── processed/    # données transformées et prédictions
-├── main.ipynb
+├── data/             # fichiers CSV (non versionnés)
+├── main.ipynb        # traitement des données, modélisation, prédictions
 ├── environment.yml
 ├── .gitignore
 └── README.md
@@ -28,7 +26,7 @@ conda activate hickathon
 
 ## Données
 
-Placer les fichiers fournis par les organisateurs dans `data/raw/`.
+Placer les fichiers fournis par les organisateurs dans `data/`. Tout le traitement se fait dans `main.ipynb`.
 
 ## Lancement
 

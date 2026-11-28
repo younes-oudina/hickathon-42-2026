@@ -1,8 +1,6 @@
 # Données : jamais versionnées, on garde seulement l'arborescence
-data/raw/*
-data/processed/*
-!data/raw/.gitkeep
-!data/processed/.gitkeep
+data/*
+!data/.gitkeep
 
 # Python / Jupyter
 __pycache__/
