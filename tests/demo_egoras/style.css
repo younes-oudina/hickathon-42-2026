@@ -17,10 +17,10 @@
   --pour-bg: #e1f2ee;
   --contre: #b84a30;
   --contre-bg: #fbe9e3;
-  --abs: #77706a;
-  --abs-bg: #efece8;
+  --abs: #8c6a24;
+  --abs-bg: #f8efdc;
   /* diverging scale contre -> partagé -> pour (jauge, histogram) */
-  --g0: #c4553a; --g1: #e8a990; --g2: #d9d3ca; --g3: #8fcbbd; --g4: #1e8573;
+  --g0: #c4553a; --g1: #e8a990; --g2: #efd9a7; --g3: #8fcbbd; --g4: #1e8573;
   --note: #fdf6dd;
   --note-line: #f0dc93;
   --note-ink: #4f3f0c;
@@ -355,7 +355,7 @@ button.act:hover { background: var(--hover); color: var(--ink); }
 }
 
 /* ---------- position gauge ("jauge"), replaces the pour / contre / abstention buttons ---------- */
-.jauge { --track: linear-gradient(90deg, var(--g0) 0%, var(--g1) 28%, var(--g2) 50%, var(--g3) 72%, var(--g4) 100%); display: grid; gap: 4px; max-width: 420px; }
+.jauge { --track: linear-gradient(90deg in oklab, var(--g0), var(--g2), var(--g4)); display: grid; gap: 4px; max-width: 420px; }
 .jauge-ends { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; }
 .jauge-ends .lc { color: var(--contre); } .jauge-ends .la { color: var(--abs); } .jauge-ends .lp { color: var(--pour); }
 .jauge input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 8px; border-radius: 999px; background: var(--track); margin: 6px 0; cursor: pointer; }
@@ -380,7 +380,7 @@ button.act:hover { background: var(--hover); color: var(--ink); }
 .gchip.s-pour { background: var(--pour-bg); color: var(--pour); }
 .gchip.s-contre { background: var(--contre-bg); color: var(--contre); }
 .gchip.s-abs { background: var(--abs-bg); color: var(--abs); }
-.gmini { position: relative; width: 34px; height: 5px; border-radius: 999px; background: linear-gradient(90deg, var(--g0), var(--g2), var(--g4)); }
+.gmini { position: relative; width: 34px; height: 5px; border-radius: 999px; background: linear-gradient(90deg in oklab, var(--g0), var(--g2), var(--g4)); }
 .gmini b { position: absolute; top: 50%; left: var(--x); width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: #fff; border: 2px solid currentColor; }
 .dist { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; align-items: end; height: 54px; }
 .dcol { display: flex; flex-direction: column; justify-content: flex-end; height: 100%; text-align: center; }
