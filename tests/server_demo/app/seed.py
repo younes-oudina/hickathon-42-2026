@@ -1,8 +1,9 @@
 """Demo content: the fictional egoras, agenda and posts of the static demo (seed_data.json),
 plus simulated citizens who place themselves on the position gauge and rate posts, so bridging is computed for real.
 
-Tone values of seeded posts are the hand-written labels of the demo (scorer "seed-label").
-Run ``python -m app.cli rescore`` to replace them with the active scorer's output.
+Tone (valence, arousal) of seeded posts comes from the active scorer, like any new post.
+The demo's hand-written tone labels in seed_data.json are no longer used. The argumentation
+score keeps the demo's labels.
 """
 import json
 import random
@@ -12,6 +13,7 @@ from pathlib import Path
 from sqlmodel import Session, SQLModel, select
 
 from . import gauge as gauge_mod
+from .scoring import get_scorer, to_tone
 from .models import Ad, Category, CommunityNote, Egora, NoteRating, Position, Post, User, Vote, utcnow
 from .routers.demogora import import_agenda
 from .schemas import AgendaIn
@@ -95,12 +97,15 @@ def seed(session: Session, rng_seed: int = 42) -> dict:
             session.add(Position(user_id=u.id, egora_id=p["egora"], gauge=gauge_of[key]))
         post_gauge[p["id"]] = gauge_of[key]
 
+    scorer = get_scorer()
     # Posts, agreement gauges that reproduce each post's intended cross-camp support, notes
     n_votes = 0
     for p in data["posts"]:
         g = post_gauge.get(p["id"])
+        tone = to_tone(scorer.score(p["text"]))     # the active model, like any new post
         post = Post(egora_id=p["egora"], author_id=authors[p["author"]].id, gauge=g, stance=gauge_mod.stance_of(g),
-                    text=p["text"], valence=p["valence"], arousal=p["arousal"], args=p["args"], scorer="seed-label",
+                    text=p["text"], valence=tone.valence, arousal=tone.arousal, args=p["args"],
+                    scorer=getattr(scorer, "name", "scorer"),
                     seed_engagement=p.get("engagement", 0), created_at=now - timedelta(hours=p["ageH"]))
         session.add(post)
         session.commit()

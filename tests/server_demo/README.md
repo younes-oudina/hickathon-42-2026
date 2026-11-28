@@ -27,6 +27,8 @@ The database `egoras.db` is created and seeded on first start. Reset it with
 
 Tests: `python -m pytest -q`
 
+Every formula, constant and a worked example: [CALCULS.md](CALCULS.md).
+
 ## What is implemented
 
 | Concept | Where | API |
@@ -72,6 +74,30 @@ gauge too (-100..+100), so lukewarm agreement weighs less than strong agreement.
 0.3 while there are few votes. Approval from a single camp is worth little.
 **Community notes** are shown only when at least 2 camps (and every camp that rated) find them helpful.
 
+## The valence/arousal model: median of the words
+
+The default scorer follows the team's spec: **a post's valence and arousal are the medians of
+the valence and arousal of its words** (`app/scoring/lexicon.py`).
+
+Word values live in `app/scoring/lexicon_fr.tsv` (71k French words, NRC 0..1 scale). `data/`
+has no word list: it gives per-speech NRC aggregates (`nrc_V_median`, `nrc_A_median`, ...),
+computed upstream on an English translation (the one-word speech "Merci" counts 2 lexicon
+hits, "Effectivement" 3), so the exact word values can't be read back. They are **learned from
+`data/`** instead: ridge regression of each speech's median on its words, over ~1.2M speeches.
+Check on 20,000 held-out short speeches: the median of the learned word values correlates
+**0.67 (valence)** and **0.58 (arousal)** with the dataset's own medians.
+
+Word medians are always close to neutral (90 % of speeches have a valence median between
+0.46 and 0.63), so the default `CalibratedWordMedianScorer` maps them through their percentiles
+on the dataset (`lexicon_fr_quantiles.json`) before the ranking uses them. Same order, wider
+scale. The uncalibrated spec is `app.scoring.lexicon:WordMedianScorer`.
+
+Known limits: function words (incl. "pas") are not scored, so negation is ignored; punctuation,
+capitals and emojis don't count; the learned arousal is weak for insults. On the demo posts it
+flags 1 of the 4 rants as "heated" (the others still rank low because no other camp approves them).
+
+Rebuild the lexicon from the CSVs: `pip install pandas scipy scikit-learn && python tools/build_lexicon.py ../../data`
+
 ## Plugging in the valence/arousal model
 
 The server only depends on this contract (`app/scoring/base.py`):
@@ -93,8 +119,9 @@ score(text: str) -> ToneScore(valence ∈ [-1, 1], arousal ∈ [0, 1])
    ```
    (`score_batch(texts)` is used when your class defines it.)
 
-Until then, `HeuristicToneScorer` (a small FR/EN lexicon + punctuation rule set, same as the
-demo's mirror) is used. Seeded posts keep their hand-written labels (`scorer = "seed-label"`) until you rescore.
+`HeuristicToneScorer` (a small FR/EN word list + punctuation rules, same as the demo's mirror)
+is still available: `EGORAS_SCORER=app.scoring.heuristic:HeuristicToneScorer`. Seeded posts are
+scored by the active scorer when the database is created.
 
 ⚠️ The Task 1 model is trained on the dataset's numeric features, not raw text: for new posts,
 `score()` has to compute those features from the text (plan §8, question 3).
@@ -104,7 +131,7 @@ demo's mirror) is used. Seeded posts keep their hand-written labels (`scorer = "
 | Variable | Default | |
 |---|---|---|
 | `EGORAS_DB_URL` | `sqlite:///<this folder>/egoras.db` | any SQLAlchemy URL |
-| `EGORAS_SCORER` | `app.scoring.heuristic:HeuristicToneScorer` | `module:attribute` |
+| `EGORAS_SCORER` | `app.scoring.lexicon:CalibratedWordMedianScorer` | `module:attribute` |
 | `EGORAS_FRONTEND_DIR` | `../demo_egoras` | empty = API only |
 | `EGORAS_SEED_ON_START` | `1` | seed when the DB is empty |
 | `EGORAS_ADMIN_TOKEN` | `dev-admin-token` | change it before any public deploy |

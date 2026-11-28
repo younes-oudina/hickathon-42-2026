@@ -4,6 +4,9 @@ import os
 os.environ["EGORAS_DB_URL"] = "sqlite://"
 os.environ["EGORAS_FRONTEND_DIR"] = ""
 os.environ["EGORAS_ADMIN_TOKEN"] = "test-admin"
+# API tests use the small rule-based scorer so ranking expectations stay fixed;
+# the word-median model has its own tests (test_lexicon.py).
+os.environ["EGORAS_SCORER"] = "app.scoring.heuristic:HeuristicToneScorer"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

@@ -14,7 +14,7 @@ class Settings:
         # SQLite file next to the server by default. Any SQLAlchemy URL works (e.g. Postgres).
         self.db_url = _env("EGORAS_DB_URL", f"sqlite:///{SERVER_DIR / 'egoras.db'}")
         # "module:attribute" of the valence/arousal scorer. See app/scoring/base.py.
-        self.scorer = _env("EGORAS_SCORER", "app.scoring.heuristic:HeuristicToneScorer")
+        self.scorer = _env("EGORAS_SCORER", "app.scoring.lexicon:CalibratedWordMedianScorer")
         # Static frontend served at "/" (the existing demo). Empty string disables it.
         self.frontend_dir = _env("EGORAS_FRONTEND_DIR", str(SERVER_DIR.parent / "demo_egoras"))
         # Seed the demo content when the database is empty.

@@ -556,14 +556,31 @@
     if (ev.target.name !== "text") return;
     const form = ev.target.closest(".composer");
     const t = ev.target.value;
-    const s = scoreText(t);
+    showMirror(form, t, scoreText(t));
+    ev.target.style.height = "auto"; ev.target.style.height = ev.target.scrollHeight + "px";
+    // When served by the Egoras server, ask the real model (POST /api/score) after a short pause.
+    clearTimeout(form._scoreTimer);
+    form._scoreTimer = setTimeout(() => apiScore(t).then(s => { if (s && form.text.value === t) showMirror(form, t, s); }), 250);
+  });
+
+  function showMirror(form, t, s) {
     const m = mirrorMessage(s, t.trim().length);
     const box = $(".mirror", form);
     box.className = "mirror " + m.cls;
     $(".mirror-text", box).textContent = m.text;
-    $(".mirror-scores", box).textContent = t.trim().length >= 8 ? `valence ${s.valence.toFixed(2)} · arousal ${s.arousal.toFixed(2)}` : "";
-    ev.target.style.height = "auto"; ev.target.style.height = ev.target.scrollHeight + "px";
-  });
+    $(".mirror-scores", box).textContent = t.trim().length >= 8 ? `valence ${s.valence.toFixed(2)} · arousal ${s.arousal.toFixed(2)}${s.model ? " · modèle" : ""}` : "";
+  }
+  // The model's tone for a text, or null when there is no server (static demo).
+  const scoreCache = {};
+  let apiDown = location.protocol === "file:";
+  function apiScore(text) {
+    if (apiDown || text.trim().length < 8) return Promise.resolve(null);
+    if (scoreCache[text]) return Promise.resolve(scoreCache[text]);
+    return fetch("/api/score", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) })
+      .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(j => (scoreCache[text] = { valence: j.valence, arousal: j.arousal, args: j.args, model: j.scorer }))
+      .catch(() => { apiDown = true; return null; });
+  }
 
   document.addEventListener("submit", ev => {
     if (!ev.target.classList.contains("composer")) return;
@@ -575,7 +592,8 @@
     const gBox = f.querySelector('.jauge');
     const gauge = gBox && !gBox.classList.contains("unset") ? +f.gauge.value : null;
     const stance = gaugeStance(gauge);
-    const s = scoreText(text);
+    const local = scoreText(text), api = scoreCache[text];
+    const s = api ? { valence: api.valence, arousal: api.arousal, args: local.args } : local;
     state.myPosts.unshift({
       id: 1000 + state.myPosts.length, egora, author: D.me.pseudo, stance, gauge,
       text, valence: s.valence, arousal: s.arousal, args: s.args, bridging: 0, camps: 0, engagement: 0, replies: 0, ageH: 0.01, isNew: true
