@@ -365,7 +365,12 @@ button.act:hover { background: var(--hover); color: var(--ink); }
 .jauge.unset input[type=range] { filter: grayscale(.85) opacity(.55); }
 .jauge.unset input[type=range]::-webkit-slider-thumb { border-color: var(--ink-3); border-style: dashed; }
 .jauge-val { font-size: 13.5px; font-weight: 600; color: var(--ink-2, var(--ink)); }
-.jauge-val b { font-variant-numeric: tabular-nums; margin-left: 4px; }
+.jauge-val b { font-variant-numeric: tabular-nums; }
+/* label + value in a pill tinted with the gauge colour at that position (--gc, set in app.js):
+   light tint of the track colour behind, same hue in a readable shade for the text (--gt) */
+.jauge-val .gval, .stance-pick .jauge-val .gval { color: var(--gt); }
+.gval { display: inline-flex; align-items: baseline; gap: 6px; padding: 2px 10px; border-radius: 999px; font-weight: 700;
+  background: color-mix(in oklab, var(--gc) 30%, var(--surface, #fff)); color: var(--gt); }
 .jauge.unset .jauge-val { color: var(--ink-3); font-weight: 500; }
 .jauge.small { grid-template-columns: minmax(90px, 140px) auto; align-items: center; gap: 8px; }
 .jauge.small input[type=range] { height: 6px; margin: 0; }
@@ -376,10 +381,8 @@ button.act:hover { background: var(--hover); color: var(--ink); }
 .act.agree .agree-q { font-size: 12.5px; white-space: nowrap; }
 .act.agree .jauge.small { grid-template-columns: 96px 30px; }
 .link-btn { align-self: flex-start; border: 0; background: none; padding: 0; color: var(--ink-3); font-size: 12.5px; text-decoration: underline; cursor: pointer; }
-.gchip { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; padding: 1px 8px 1px 6px; border-radius: 999px; }
-.gchip.s-pour { background: var(--pour-bg); color: var(--pour); }
-.gchip.s-contre { background: var(--contre-bg); color: var(--contre); }
-.gchip.s-abs { background: var(--abs-bg); color: var(--abs); }
+.gchip { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; padding: 1px 8px 1px 6px; border-radius: 999px;
+  background: color-mix(in oklab, var(--gc) 30%, var(--surface, #fff)); color: var(--gt); }
 .gmini { position: relative; width: 34px; height: 5px; border-radius: 999px; background: linear-gradient(90deg in oklab, var(--g0), var(--g2), var(--g4)); }
 .gmini b { position: absolute; top: 50%; left: var(--x); width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: #fff; border: 2px solid currentColor; }
 .dist { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; align-items: end; height: 54px; }

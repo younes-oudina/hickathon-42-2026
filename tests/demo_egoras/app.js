@@ -58,16 +58,26 @@
   function heat(p) {            // "emballement": only high when arousal is high AND valence very negative
     return sig(10 * (p.arousal - 0.65)) * sig(10 * (-p.valence - 0.4));
   }
+  // recommended tone zone: ellipse in the model's 0..1 scale for BOTH valence and arousal
+  // (valence 0.52..0.92, arousal 0.25..0.75). Posts store valence in -1..1, converted below.
+  // 1 inside, then decreases smoothly towards a floor of 0.1 with the distance (same as ranking.py).
+  const ZONE = { cv: 0.72, ca: 0.5, rv: 0.2, ra: 0.25, falloff: 0.2, floor: 0.1 };
+  function zoneScore(p) {
+    const dv = (p.valence + 1) / 2 - ZONE.cv, da = p.arousal - ZONE.ca;
+    const d = Math.hypot(dv / ZONE.rv, da / ZONE.ra);
+    if (d <= 1) return 1;
+    const dist = Math.hypot(dv, da) * (1 - 1 / d);
+    return ZONE.floor + (1 - ZONE.floor) * Math.exp(-((dist / ZONE.falloff) ** 2));
+  }
   function components(p) {
     return {
       bridging: p.bridging,
       args: p.args,
-      calm: 1 - heat(p),
-      posEnergy: Math.max(0, p.valence) * p.arousal,   // positive arousal can be favoured
+      zone: zoneScore(p),
       fresh: Math.exp(-p.ageH / 12)
     };
   }
-  const W = { bridging: 0.40, args: 0.25, calm: 0.20, posEnergy: 0.05, fresh: 0.10 };
+  const W = { bridging: 0.40, args: 0.25, zone: 0.25, fresh: 0.10 };
   const egorasScore = p => { const c = components(p); return Object.keys(W).reduce((s, k) => s + W[k] * c[k], 0); };
   const classicScore = p => p.engagement / Math.pow(p.ageH + 2, 0.8);
   const notBoosted = p => heat(p) > 0.5 && p.bridging < 0.3;
@@ -94,8 +104,9 @@
     if (p.camps >= 3) r.push(`Jugé utile par des personnes de ${p.camps} camps qui sont d'habitude en désaccord.`);
     else if (p.camps === 2) r.push("Jugé utile par des personnes de 2 camps différents.");
     if (p.args >= 0.7) r.push("Argumenté : raisons explicites, exemples ou sources.");
-    if (p.arousal < 0.45 && heat(p) < 0.2) r.push("Ton posé.");
-    if (Math.max(0, p.valence) * p.arousal > 0.3) r.push("Énergie positive, que le classement favorise légèrement.");
+    const z = zoneScore(p);
+    if (z >= 0.999) r.push("Ton dans la zone recommandée (posé ou positif, sans emballement).");
+    else if (z >= 0.5) r.push("Ton proche de la zone recommandée.");
     if (p.media) r.push("Compte média labellisé : mêmes règles de classement que tout le monde, aucune priorité payée.");
     if (p.note) r.push("Une note de la communauté ajoute du contexte.");
     if (!r.length) r.push("Message récent dans une egora que vous suivez.");
@@ -149,9 +160,15 @@
   const gaugeStance = g => g == null ? null : g > 20 ? "pour" : g < -20 ? "contre" : "abs";
   const postGauge = p => p.gauge != null ? p.gauge : p.stance ? { pour: 60, contre: -60, abs: 0 }[p.stance] : null;
   const signed = g => (g > 0 ? "+" : "") + g;
+  // Colours at gauge position g: --gc = the track colour (--g0 red .. --g2 beige .. --g4 green),
+  // --gt = the same hue in its readable text shade (--contre .. --abs .. --pour).
+  const mix = (a, b, g) => g < 0 ? `color-mix(in oklab, var(${a[0]}) ${-g}%, var(${a[1]}))` : `color-mix(in oklab, var(${b[0]}) ${g}%, var(${b[1]}))`;
+  const gaugeVars = g => `--gc:${mix(["--g0", "--g2"], ["--g4", "--g2"], g)};--gt:${mix(["--contre", "--abs"], ["--pour", "--abs"], g)}`;
+  const gaugeValue = (v, numberOnly) =>
+    `<span class="gval" style="${gaugeVars(v)}">${numberOnly ? "" : gaugeLabel(v)}<b>${signed(v)}</b></span>`;
   function gaugeChip(g) {
     if (g == null) return "";
-    return `<span class="gchip s-${gaugeStance(g)}" title="Position de l'auteur sur la jauge : ${signed(g)}"><i class="gmini"><b style="--x:${(g + 100) / 2}%"></b></i>${gaugeLabel(g)}</span>`;
+    return `<span class="gchip" style="${gaugeVars(g)}" title="Position de l'auteur sur la jauge : ${signed(g)}"><i class="gmini"><b style="--x:${(g + 100) / 2}%"></b></i>${gaugeLabel(g)}</span>`;
   }
   function gaugeSlider(name, value, opts = {}) {
     const set = value != null;
@@ -159,7 +176,7 @@
     return `<div class="jauge ${set ? "" : "unset"} ${opts.small ? "small" : ""}" ${opts.attrs || ""}>
       ${opts.small ? "" : `<div class="jauge-ends"><span class="lc">Contre</span><span class="la">Partagé</span><span class="lp">Pour</span></div>`}
       <input type="range" name="${name}" min="-100" max="100" step="5" value="${v}" aria-label="${esc(opts.label || "Ma position")}" aria-valuetext="${set ? gaugeLabel(v) : "Pas encore positionné"}">
-      <output class="jauge-val">${set ? (opts.numberOnly ? `<b>${signed(v)}</b>` : `${gaugeLabel(v)} <b>${signed(v)}</b>`) : esc(opts.hint || "Glissez pour vous positionner")}</output>
+      <output class="jauge-val">${set ? gaugeValue(v, opts.numberOnly) : esc(opts.hint || "Glissez pour vous positionner")}</output>
     </div>`;
   }
   const shortTitle = e => e.short || e.title;
@@ -231,7 +248,7 @@
     const open = state.openWhy.has(p.id);
     const c = components(p);
     const bars = Object.keys(W).map(k => {
-      const label = { bridging: "Rapprochement", args: "Argumentation", calm: "Ton non hostile", posEnergy: "Énergie positive", fresh: "Fraîcheur" }[k];
+      const label = { bridging: "Rapprochement", args: "Argumentation", zone: "Ton recommandé", fresh: "Fraîcheur" }[k];
       return `<div class="bar"><span>${label}</span><i style="--v:${(c[k] * 100).toFixed(0)}%"></i><b>× ${W[k].toFixed(2)}</b></div>`;
     }).join("");
     return `
@@ -261,7 +278,7 @@
         ${open ? `<div class="why">
             <ul>${whyReasons(p).map(r => `<li>${esc(r)}</li>`).join("")}</ul>
             ${!classic && !p.isNew ? `<div class="bars">${bars}<div class="bar total"><span>Score Egoras</span><b>${egorasScore(p).toFixed(2)}</b></div></div>
-            <small>Mesures du modèle : valence ${p.valence.toFixed(2)}, arousal ${p.arousal.toFixed(2)}, emballement ${heat(p).toFixed(2)}.</small>` : ""}
+            <small>Mesures du modèle : valence ${p.valence.toFixed(2)}, arousal ${p.arousal.toFixed(2)}, zone de ton ${zoneScore(p).toFixed(2)}.</small>` : ""}
           </div>` : ""}
       </div>
     </article>`;
@@ -342,6 +359,31 @@
       <div class="split-legend"><span class="lc">Contre ${s.contre} %</span><span class="la">Partagés ${s.abs} %</span><span class="lp">Pour ${s.pour} %</span></div>`;
   }
 
+  // ---------- citizens' synthesis: best-argued messages of each group (no AI) ----------
+  // A hostile or argument-free message weighs ~0 here (it still counts in the pour/contre split above).
+  const synthWeight = p => (1 - heat(p)) * p.args;
+  const SYNTH_GROUPS = [
+    ["pour", "Pour : les arguments les plus solides", "lp"],
+    ["contre", "Contre : les arguments les plus solides", "lc"],
+    ["neutre", "Partagés : ce qui les fait hésiter", "la"]
+  ];
+  const groupOf = p => ({ pour: "pour", contre: "contre", abs: "neutre" })[gaugeStance(postGauge(p))];
+  function synthArgs(id, posts) {
+    const positioned = posts.filter(p => !p.isNew && groupOf(p));
+    const kept = positioned.filter(p => synthWeight(p) >= 0.15);
+    const dropped = positioned.length - kept.length;
+    const cut = t => t.length > 160 ? t.slice(0, 157) + "…" : t;
+    const groups = SYNTH_GROUPS.map(([g, label, cls]) => {
+      const best = kept.filter(p => groupOf(p) === g).sort((a, b) => synthWeight(b) - synthWeight(a)).slice(0, 2);
+      return best.length ? `<div class="sa-group"><h4 class="${cls}">${label}</h4><ul>${best.map(p =>
+        `<li><span>« ${esc(cut(p.text))} »</span><span class="sa-srcs"><button type="button" class="sa-src" data-goto="${p.id}" title="Voir le message">${esc(p.author)}</button></span></li>`).join("")}</ul></div>` : "";
+    }).join("");
+    const plural = (n, s, p) => n > 1 ? p : s;
+    const foot = "Extraits des messages les plus argumentés de chaque groupe, classés par (1 − emballement) × argumentation."
+      + (dropped ? ` ${dropped} message${plural(dropped, "", "s")} très virulent${plural(dropped, "", "s")} ou sans argument ${plural(dropped, "n'apparaît", "n'apparaissent")} pas ici, mais ${plural(dropped, "compte", "comptent")} dans la répartition.` : "");
+    return groups ? `<div class="sa">${groups}<small>${foot}</small></div>` : "";
+  }
+
   function viewDemogora() {
     const d = D.demogora;
     return `<section class="dg-intro">
@@ -392,6 +434,7 @@
             ${my != null ? `<button type="button" class="link-btn" data-action="clear-pos">Retirer ma position</button>` : ""}
           </div>
           ${a ? `<div class="synth"><div class="synth-head">${icon("landmark")} Synthèse citoyenne transmise aux député·es</div>${splitBar(a.split, a)}
+            ${synthArgs(id, posts)}
             <small>${fmt(a.n)} positions de pseudonymes vérifiés. Ce n'est pas un sondage représentatif : c'est un signal, publié avec les meilleurs arguments de chaque camp.</small></div>` : ""}
         </div>
       </section>
@@ -428,8 +471,8 @@
     html += `<div class="panel algo"><h3>Comment est classé ce fil ?</h3>
       ${state.mode === "classic"
         ? `<p>Fil classique : tri par <strong>engagement</strong> (likes, partages, réponses). C'est ce que font la plupart des réseaux : la colère fait réagir, donc elle monte.</p>`
-        : `<p class="formula">score = 0,40 · rapprochement<br>+ 0,25 · argumentation<br>+ 0,20 · (1 − emballement)<br>+ 0,05 · énergie positive<br>+ 0,10 · fraîcheur</p>
-           <p>L'<strong>emballement</strong> vient du modèle valence/arousal : il ne s'active que si le message est à la fois très énergique et très négatif. Rien n'est supprimé, ce qui est hostile n'est juste pas poussé.</p>`}
+        : `<p class="formula">score = 0,40 · rapprochement<br>+ 0,25 · argumentation<br>+ 0,25 · zone de ton<br>+ 0,10 · fraîcheur</p>
+           <p>La <strong>zone de ton</strong> vient du modèle valence/arousal : une zone (posé ou positif, jusqu'à l'enthousiasme) vaut 1, et plus le ton d'un message s'en éloigne, moins il est mis en avant. Rien n'est supprimé, ce qui est hostile n'est juste pas poussé.</p>`}
     </div>`;
     html += adCard(id ? egoraById(id).cat : "philosophie", 1, false);
     html += `<div class="rc-footer"><a href="apropos.html">Qu'est-ce qu'Egoras ?</a> · <span>Démo, données fictives</span> · <span>Hi!ckathon #7</span></div>`;
@@ -469,6 +512,15 @@
     const t = ev.target.closest("button");
     if (!t) return;
     if (t.dataset.mode) { state.mode = t.dataset.mode; save("mode", state.mode); render(true); return; }
+    if (t.dataset.goto) {   // synthesis source -> scroll to the message and flash it
+      const el = $(`.post[data-id="${t.dataset.goto}"]`);
+      if (!el) return;
+      const low = el.closest("details");
+      if (low) low.open = true;
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+      return;
+    }
     if (t.dataset.action === "back") { history.length > 1 ? history.back() : (location.hash = "#/accueil"); return; }
     if (t.dataset.action === "compose") {
       let ta = $(".composer textarea");
@@ -487,7 +539,7 @@
     const box = input.closest(".jauge"), v = +input.value;
     box.classList.remove("unset");
     input.setAttribute("aria-valuetext", gaugeLabel(v));
-    $(".jauge-val", box).innerHTML = box.classList.contains("small") && box.dataset.agree ? `<b>${signed(v)}</b>` : `${gaugeLabel(v)} <b>${signed(v)}</b>`;
+    $(".jauge-val", box).innerHTML = gaugeValue(v, box.classList.contains("small") && box.dataset.agree);
     box.style.setProperty("--x", (v + 100) / 2 + "%");
   }
   document.addEventListener("change", ev => {
