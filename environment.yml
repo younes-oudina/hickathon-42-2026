@@ -1,0 +1,21 @@
+name: hickathon
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - numpy
+  - pandas
+  - scipy
+  - scikit-learn
+  - pytorch
+  - lightgbm
+  - xgboost
+  - statsmodels
+  - umap-learn
+  - tqdm
+  - joblib
+  - matplotlib
+  - seaborn
+  - pyarrow
+  - jupyterlab
+  - ipykernel
