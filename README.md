@@ -21,7 +21,7 @@ Prérequis : Git et conda (Miniconda ou Miniforge).
 
 ```bash
 git clone https://github.com/younes-oudina/hickathon-42-2026.git
-cd hickaton-42-2026
+cd hickathon-42-2026
 conda env create -f environment.yml
 conda activate hickathon
 ```
