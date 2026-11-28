@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Egoras · débattre sans s'enflammer</title>
+  <meta name="description" content="Démo d'Egoras, un réseau social de débat où l'algorithme met en avant ce qui rapproche et argumente.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231d6f86'/%3E%3Cpath d='M14 46h36M18 42V26M28 42V26M36 42V26M46 42V26M12 24l20-10 20 10z' stroke='%23fff' stroke-width='4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="app-page">
+  <div class="demo-banner">Démo de hackathon · toutes les données (messages, pseudos, ordre du jour, amendements) sont fictives.</div>
+
+  <div class="app">
+    <nav class="leftnav" id="leftnav" aria-label="Navigation principale"></nav>
+
+    <main class="timeline" id="timeline">
+      <div class="tl-header" id="tl-header"></div>
+      <div id="main"></div>
+      <footer class="tl-footer">
+        <a class="footer-cta" href="apropos.html">Qu'est-ce qu'Egoras ? <span aria-hidden="true">→</span></a>
+        <p>Egoras · Hi!ckathon #7 « IA &amp; Démocratie » · liberté d'expression totale, amplification raisonnée.</p>
+      </footer>
+    </main>
+
+    <aside class="rightcol" id="rightcol"></aside>
+  </div>
+
+  <nav class="bottomnav" id="bottomnav" aria-label="Navigation mobile"></nav>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,491 @@
+(function () {
+  "use strict";
+  const D = window.EGORAS_DATA;
+  const $ = (s, r = document) => r.querySelector(s);
+
+  // ---------- state ----------
+  const state = {
+    mode: load("mode", "egoras"),          // "egoras" | "classic"
+    reactions: load("reactions", {}),      // postId -> pour|contre|abs
+    positions: load("positions", {}),      // egoraId -> pour|contre|abs (my position on the question)
+    myPosts: [],                           // posts written in this session
+    openWhy: new Set(),
+    search: ""
+  };
+  function load(k, d) { try { const v = localStorage.getItem("egoras:" + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
+  function save(k, v) { try { localStorage.setItem("egoras:" + k, JSON.stringify(v)); } catch (e) { /* private mode */ } }
+
+  // ---------- icons ----------
+  const P = {
+    home: '<path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/>',
+    landmark: '<path d="M3 21h18M5 21V10M10 21V10M14 21V10M19 21V10M2 8.5 12 3l10 5.5z"/>',
+    explore: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.6v.4"/>',
+    pen: '<path d="M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3"/>',
+    reply: '<path d="M20.5 12a8.5 8.5 0 0 1-12.3 7.6L3.5 21l1.3-4.4A8.5 8.5 0 1 1 20.5 12z"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+    back: '<path d="M20 12H5m6-6-6 6 6 6"/>',
+    heart: '<path d="M12 20s-7.5-4.6-7.5-10.2A4.2 4.2 0 0 1 12 7.3a4.2 4.2 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z"/>',
+    repost: '<path d="M4 10V8a2 2 0 0 1 2-2h12l-3-3M20 14v2a2 2 0 0 1-2 2H6l3 3"/>',
+    check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    cross: '<path d="M6 6l12 12M18 6 6 18"/>',
+    circle: '<circle cx="12" cy="12" r="7.5"/>',
+    users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.6a3.5 3.5 0 0 1 0 6.8M21.5 20a6.5 6.5 0 0 0-4-6"/>'
+  };
+  const icon = (n, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
+  const logo = `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M14 46h36M18 42V26M28 42V26M36 42V26M46 42V26M12 24l20-10 20 10z"/></svg>`;
+
+  // ---------- lookups ----------
+  const amendments = [];
+  D.demogora.items.forEach(it => it.amendments.forEach(a => amendments.push(Object.assign({ item: it }, a))));
+  function egoraById(id) {
+    const e = D.egoras.find(x => x.id === id);
+    if (e) return e;
+    const a = amendments.find(x => x.id === id);
+    if (a) return { id: a.id, cat: "demogora", kind: a.num, title: a.num + " · " + a.article, short: a.num, desc: a.summary, question: a.summary, amendment: a, members: a.n };
+    return null;
+  }
+  const allPosts = () => state.myPosts.concat(D.posts);
+  const catOf = id => D.categories.find(c => c.id === id);
+
+  // ---------- ranking ----------
+  const sig = x => 1 / (1 + Math.exp(-x));
+  function heat(p) {            // "emballement": only high when arousal is high AND valence very negative
+    return sig(10 * (p.arousal - 0.65)) * sig(10 * (-p.valence - 0.4));
+  }
+  function components(p) {
+    return {
+      bridging: p.bridging,
+      args: p.args,
+      calm: 1 - heat(p),
+      posEnergy: Math.max(0, p.valence) * p.arousal,   // positive arousal can be favoured
+      fresh: Math.exp(-p.ageH / 12)
+    };
+  }
+  const W = { bridging: 0.40, args: 0.25, calm: 0.20, posEnergy: 0.05, fresh: 0.10 };
+  const egorasScore = p => { const c = components(p); return Object.keys(W).reduce((s, k) => s + W[k] * c[k], 0); };
+  const classicScore = p => p.engagement / Math.pow(p.ageH + 2, 0.8);
+  const notBoosted = p => heat(p) > 0.5 && p.bridging < 0.3;
+
+  function rank(posts) {
+    if (state.mode === "classic") return { top: posts.slice().sort((a, b) => classicScore(b) - classicScore(a)), low: [] };
+    const sorted = posts.slice().sort((a, b) => ((!!b.isNew) - (!!a.isNew)) || (egorasScore(b) - egorasScore(a)));
+    return { top: sorted.filter(p => !notBoosted(p)), low: sorted.filter(notBoosted) };
+  }
+
+  function whyReasons(p) {
+    const r = [];
+    if (p.isNew) return ["Votre message : il apparaît d'abord pour vous, puis sera classé comme les autres quand il aura reçu des évaluations."];
+    if (state.mode === "classic") {
+      r.push(`Parce qu'il fait réagir : ${fmt(p.engagement)} interactions.`);
+      if (heat(p) > 0.5) r.push("Les messages en colère génèrent plus d'interactions, donc le fil classique les pousse.");
+      return r;
+    }
+    if (notBoosted(p)) {
+      r.push("Non mis en avant : ton très hostile, peu d'arguments, et approuvé par un seul camp.");
+      r.push("Il n'est pas supprimé : il reste public, sur le profil de son auteur et dans le fil chronologique.");
+      return r;
+    }
+    if (p.camps >= 3) r.push(`Jugé utile par des personnes de ${p.camps} camps qui sont d'habitude en désaccord.`);
+    else if (p.camps === 2) r.push("Jugé utile par des personnes de 2 camps différents.");
+    if (p.args >= 0.7) r.push("Argumenté : raisons explicites, exemples ou sources.");
+    if (p.arousal < 0.45 && heat(p) < 0.2) r.push("Ton posé.");
+    if (Math.max(0, p.valence) * p.arousal > 0.3) r.push("Énergie positive, que le classement favorise légèrement.");
+    if (p.media) r.push("Compte média labellisé : mêmes règles de classement que tout le monde, aucune priorité payée.");
+    if (p.note) r.push("Une note de la communauté ajoute du contexte.");
+    if (!r.length) r.push("Message récent dans une egora que vous suivez.");
+    return r;
+  }
+
+  // ---------- tone "mirror" (stand-in for the team's valence/arousal model) ----------
+  const NEG = ["honte", "nul", "idiot", "débile", "pourri", "voleur", "crève", "parasite", "traître", "scandale", "menteur", "mentir", "dégueulasse", "haine", "ridicule", "stupide", "con", "imbécile", "liberticide", "fric"];
+  const POS = ["merci", "bravo", "bien", "bonne", "intéressant", "d'accord", "accord", "utile", "juste", "solide", "enthousiaste", "génial", "super", "content", "ravi", "espoir", "beau"];
+  const ARG = ["parce que", "car ", "donc", "selon", "étude", "source", "rapport", "par exemple", "en effet", "cependant", "toutefois", "mais", "chiffre", "%", "d'après", "je propose", "compromis"];
+  function scoreText(t) {
+    const low = " " + t.toLowerCase() + " ";
+    const words = Math.max(1, t.trim().split(/\s+/).length);
+    const neg = NEG.filter(w => low.includes(w)).length;
+    const pos = POS.filter(w => low.includes(w)).length;
+    const arg = ARG.filter(w => low.includes(w)).length;
+    const excl = (t.match(/!/g) || []).length;
+    const letters = t.replace(/[^A-Za-zÀ-ÿ]/g, "");
+    const caps = letters.length ? (t.replace(/[^A-ZÀ-Þ]/g, "").length / letters.length) : 0;
+    const valence = Math.max(-1, Math.min(1, (pos - 1.6 * neg) / 3));
+    const arousal = Math.max(0, Math.min(1, 0.2 + 0.08 * excl + 1.2 * caps + 0.12 * (neg + pos)));
+    const args = Math.max(0, Math.min(1, 0.25 * arg + Math.min(words, 60) / 120));
+    return { valence, arousal, args };
+  }
+  function mirrorMessage(s, len) {
+    if (len < 8) return { cls: "", text: "Le miroir analyse le ton de votre message pendant que vous écrivez. Il ne bloque jamais rien." };
+    if (heat(s) > 0.5) return { cls: "hot", text: "Votre message est très énergique et négatif. Il sera publié, mais peu mis en avant. Voulez-vous le reformuler ? Vous pouvez aussi publier tel quel." };
+    if (s.args < 0.35) return { cls: "warn", text: "Ton plutôt posé. Ajouter une raison (« parce que… », un exemple, une source) aide les autres camps à vous lire." };
+    if (Math.max(0, s.valence) * s.arousal > 0.3) return { cls: "good", text: "Message énergique et positif, et argumenté. Parfait pour faire avancer le débat." };
+    return { cls: "good", text: "Ton posé et argumenté. Ce type de message a le plus de chances d'être jugé utile par plusieurs camps." };
+  }
+
+  // ---------- helpers ----------
+  function fmt(n) { return n >= 1000 ? (n / 1000).toFixed(1).replace(".0", "").replace(".", ",") + " k" : String(n); }
+  function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+  function hue(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
+  function avatar(name, media, cls = "") {
+    const ini = name.replace(/^L'/, "").replace(/[^A-Za-zÀ-ÿ]/g, "").slice(0, 1).toUpperCase();
+    return `<span class="avatar${media ? " media" : ""} ${cls}" style="--h:${hue(name)}">${esc(ini)}</span>`;
+  }
+  const handle = name => "@" + name.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9_]/g, "").toLowerCase();
+  function ago(h) { if (h < 0.05) return "à l'instant"; if (h < 1) return Math.max(1, Math.round(h * 60)) + " min"; return Math.round(h) + " h"; }
+  const STANCE = { pour: "Pour", contre: "Contre", abs: "Abstention" };
+  const STANCE_IC = { pour: "check", contre: "cross", abs: "circle" };
+  const shortTitle = e => e.short || e.title;
+
+  // ---------- left nav ----------
+  function renderLeftnav(route) {
+    const isDg = route.view === "demogora" || (route.egora && route.egora.startsWith("dg-"));
+    const item = (href, ic, label, active, extra = "") =>
+      `<a class="lnav-item ${active ? "active" : ""}" href="${href}">${icon(ic)}<span class="lnav-label">${label}</span>${extra}</a>`;
+    let html = `<a class="lnav-brand" href="#/accueil" aria-label="Egoras, accueil"><span class="brand-mark">${logo}</span><span class="brand-name">Egoras</span></a>`;
+    html += `<div class="lnav-main">`;
+    html += item("#/accueil", "home", "Accueil", route.view === "accueil");
+    html += item("#/demogora", "landmark", "Demogora", isDg, `<span class="pill-today">Aujourd'hui</span>`);
+    html += item("#/explorer", "explore", "Explorer", route.view === "explorer");
+    html += item("apropos.html", "info", "À propos d'Egoras", false);
+    html += `</div>`;
+    html += `<button type="button" class="btn-post" data-action="compose">${icon("pen")}<span>Publier</span></button>`;
+
+    html += `<div class="lnav-section"><div class="lnav-title">Mes egoras</div>`;
+    D.categories.filter(c => c.id !== "demogora").forEach(c => {
+      const list = D.egoras.filter(e => e.cat === c.id);
+      html += `<div class="lnav-cat"><div class="lnav-cat-name"><span>${c.icon}</span>${esc(c.label)}</div>`;
+      list.forEach(e => {
+        html += `<a class="lnav-egora ${route.egora === e.id ? "active" : ""}" href="#/e/${e.id}" title="${esc(e.title)}"><span class="kind kind-${esc(e.kind.toLowerCase())}">${esc(e.kind)}</span><span class="t">${esc(e.title)}</span></a>`;
+      });
+      html += `</div>`;
+    });
+    html += `<a class="lnav-more" href="#/explorer">Voir toutes les egoras</a></div>`;
+
+    html += `<div class="lnav-me">${avatar(D.me.pseudo)}<div><strong>${esc(D.me.pseudo)}</strong><small>Pseudonyme vérifié · identité jamais affichée</small></div></div>`;
+    $("#leftnav").innerHTML = html;
+
+    $("#bottomnav").innerHTML =
+      item("#/accueil", "home", "Accueil", route.view === "accueil") +
+      item("#/demogora", "landmark", "Demogora", isDg) +
+      item("#/explorer", "explore", "Explorer", route.view === "explorer") +
+      item("apropos.html", "info", "À propos", false);
+  }
+
+  // ---------- header (sticky, with feed tabs) ----------
+  function renderHeader(route) {
+    let title = "Accueil", sub = "", back = false, tabs = true;
+    if (route.view === "demogora") { title = "Demogora"; sub = D.demogora.date; tabs = false; }
+    if (route.view === "explorer") { title = "Explorer les egoras"; sub = "Chaque egora est un fil sur un sujet précis"; tabs = false; }
+    if (route.view === "egora") {
+      const e = egoraById(route.egora);
+      if (e) { title = shortTitle(e); sub = e.amendment ? e.amendment.item.title : `${catOf(e.cat).label} · ${fmt(e.members)} membres`; back = true; }
+    }
+    $("#tl-header").innerHTML = `
+      <div class="tl-title">
+        ${back ? `<button type="button" class="icon-btn" data-action="back" aria-label="Retour">${icon("back")}</button>` : `<span class="tl-logo-mobile brand-mark">${logo}</span>`}
+        <div><h1>${esc(title)}</h1>${sub ? `<small>${esc(sub)}</small>` : ""}</div>
+      </div>
+      ${tabs ? `<div class="tabs" role="tablist" aria-label="Type de fil">
+          <button type="button" role="tab" data-mode="egoras" aria-selected="${state.mode === "egoras"}" class="${state.mode === "egoras" ? "active" : ""}"><span>Fil Egoras</span></button>
+          <button type="button" role="tab" data-mode="classic" aria-selected="${state.mode === "classic"}" class="${state.mode === "classic" ? "active classic" : ""}"><span>Fil classique</span></button>
+        </div>
+        <div class="mode-note ${state.mode}">${state.mode === "classic"
+          ? "<strong>Fil classique :</strong> mêmes messages, triés par engagement, compteurs de likes visibles. La colère monte."
+          : "<strong>Fil Egoras :</strong> classé par rapprochement, argumentation et ton. Aucun compteur de likes."}</div>` : ""}`;
+    document.body.dataset.mode = state.mode;
+  }
+
+  // ---------- post ----------
+  function postCard(p) {
+    const my = state.reactions[p.id];
+    const e = egoraById(p.egora);
+    const classic = state.mode === "classic";
+    const open = state.openWhy.has(p.id);
+    const c = components(p);
+    const bars = Object.keys(W).map(k => {
+      const label = { bridging: "Rapprochement", args: "Argumentation", calm: "Ton non hostile", posEnergy: "Énergie positive", fresh: "Fraîcheur" }[k];
+      return `<div class="bar"><span>${label}</span><i style="--v:${(c[k] * 100).toFixed(0)}%"></i><b>× ${W[k].toFixed(2)}</b></div>`;
+    }).join("");
+    return `
+    <article class="post ${notBoosted(p) && !classic ? "dim" : ""} ${p.isNew ? "new" : ""}" data-id="${p.id}">
+      ${avatar(p.author, p.media)}
+      <div class="post-body">
+        <div class="post-head">
+          <strong class="name">${esc(p.author)}</strong>
+          ${p.media ? `<span class="badge-media" title="Média labellisé">${icon("check")}</span><span class="tag media-tag">Média</span>` : ""}
+          <span class="handle">${esc(handle(p.author))}</span>
+          <span class="dot">·</span><span class="time">${ago(p.ageH)}</span>
+        </div>
+        <div class="post-context">
+          ${p.stance ? `<span class="stance s-${p.stance}">${STANCE[p.stance]}</span>` : ""}
+          <a href="#/e/${e.id}" class="in-egora">dans ${esc(shortTitle(e))}</a>
+        </div>
+        <p class="text">${esc(p.text)}</p>
+        ${p.note ? `<div class="cnote"><div class="cnote-head">${icon("users")} Note de la communauté</div><p>${esc(p.note.text)}</p><small>${esc(p.note.raters)}</small></div>` : ""}
+        <div class="actions">
+          <span class="act">${icon("reply")}<span>${p.replies}</span></span>
+          ${classic
+            ? `<span class="act heart">${icon("heart")}<span>${fmt(Math.round(p.engagement * 0.7))}</span></span>
+               <span class="act repost">${icon("repost")}<span>${fmt(Math.round(p.engagement * 0.2))}</span></span>`
+            : ["pour", "contre", "abs"].map(s => `<button type="button" class="act stance-btn r-${s} ${my === s ? "on" : ""}" data-react="${s}" aria-pressed="${my === s}" title="${STANCE[s]} (non compté publiquement)">${icon(STANCE_IC[s])}<span>${s === "abs" ? "Abst." : STANCE[s]}</span></button>`).join("")}
+          <button type="button" class="act why-btn ${open ? "on" : ""}" data-why="${p.id}" aria-expanded="${open}">${icon("info")}<span>Pourquoi je vois ça ?</span></button>
+        </div>
+        ${open ? `<div class="why">
+            <ul>${whyReasons(p).map(r => `<li>${esc(r)}</li>`).join("")}</ul>
+            ${!classic && !p.isNew ? `<div class="bars">${bars}<div class="bar total"><span>Score Egoras</span><b>${egorasScore(p).toFixed(2)}</b></div></div>
+            <small>Mesures du modèle : valence ${p.valence.toFixed(2)}, arousal ${p.arousal.toFixed(2)}, emballement ${heat(p).toFixed(2)}.</small>` : ""}
+          </div>` : ""}
+      </div>
+    </article>`;
+  }
+
+  function adCard(cat, i, inFeed = true) {
+    const pool = D.ads.filter(a => a.cats.includes(cat));
+    const list = pool.length ? pool : D.ads;
+    const ad = list[i % list.length];
+    return `<div class="ad ${inFeed ? "in-feed" : "panel"}">
+      ${avatar(ad.brand, true, "ad-av")}
+      <div class="post-body">
+        <div class="post-head"><strong class="name">${esc(ad.brand)}</strong><span class="handle">${esc(ad.tag)}</span></div>
+        <p class="text">${esc(ad.text)}</p>
+        <div class="ad-foot"><span class="ad-label">Publicité contextuelle</span> Choisie selon l'egora, sans profilage. Les revenus n'influencent jamais le classement.</div>
+      </div></div>`;
+  }
+
+  function feedHtml(posts, cat) {
+    const { top, low } = rank(posts);
+    let html = "";
+    top.forEach((p, i) => {
+      html += postCard(p);
+      if (i === 2 || i === 8) html += adCard(cat || egoraById(p.egora).cat, i);
+    });
+    if (!top.length) html += `<p class="empty">Aucun message pour l'instant. Lancez le débat !</p>`;
+    if (low.length) html += `<details class="lowfeed"><summary>Afficher ${low.length} message${low.length > 1 ? "s" : ""} non mis en avant <span>· toujours publics, jamais supprimés</span></summary>${low.map(postCard).join("")}</details>`;
+    return `<div class="feed">${html}</div>`;
+  }
+
+  function thermo(posts) {
+    const avg = posts.length ? posts.reduce((s, p) => s + heat(p), 0) / posts.length : 0;
+    const label = avg < 0.15 ? "Débat serein" : avg < 0.3 ? "Débat animé" : "Le débat chauffe";
+    return `<div class="thermo" title="Emballement moyen mesuré par le modèle valence/arousal">
+      <span>🌡️ ${label}</span><div class="gauge"><i style="--v:${Math.min(100, avg * 200).toFixed(0)}%"></i></div></div>`;
+  }
+
+  function composer(egoraId) {
+    const pos = egoraId ? (state.positions[egoraId] || "") : "";
+    const choices = D.egoras.map(e => `<option value="${e.id}">${esc(e.title)}</option>`).join("") +
+      amendments.map(a => `<option value="${a.id}">Demogora · ${esc(a.num)}</option>`).join("");
+    return `<form class="composer" data-egora="${egoraId || ""}">
+      ${avatar(D.me.pseudo)}
+      <div class="composer-body">
+        ${egoraId ? "" : `<label class="where">Dans <select name="egora">${choices}</select></label>`}
+        <textarea name="text" rows="2" maxlength="800" placeholder="Quel est votre argument ?"></textarea>
+        <div class="mirror" aria-live="polite"><span>🪞</span><span class="mirror-text">Le miroir analyse le ton de votre message pendant que vous écrivez. Il ne bloque jamais rien.</span><span class="mirror-scores"></span></div>
+        <div class="composer-bottom">
+          <div class="stance-pick" role="radiogroup" aria-label="Ma position">
+            ${["pour", "contre", "abs"].map(s => `<label class="r-${s}"><input type="radio" name="stance" value="${s}" ${pos === s ? "checked" : ""}><span>${STANCE[s]}</span></label>`).join("")}
+          </div>
+          <button type="submit" class="btn-primary">Publier</button>
+        </div>
+      </div>
+    </form>`;
+  }
+
+  // ---------- views ----------
+  function viewHome() {
+    const posts = allPosts();
+    return `<a class="today-card" href="#/demogora">
+        <span class="today-icon">${icon("landmark")}</span>
+        <span><strong>Demogora · ${esc(D.demogora.date)}</strong><br>${D.demogora.items.length} points à l'ordre du jour de l'Assemblée, ${amendments.length} amendements et questions à débattre.</span>
+        <span class="arrow">→</span>
+      </a>
+      ${composer(null)}
+      ${thermo(posts)}
+      ${feedHtml(posts)}`;
+  }
+
+  function splitBar(s) {
+    return `<div class="split" aria-label="Pour ${s.pour} %, contre ${s.contre} %, abstention ${s.abs} %">
+      <i class="p" style="--w:${s.pour}%"></i><i class="c" style="--w:${s.contre}%"></i><i class="a" style="--w:${s.abs}%"></i></div>
+      <div class="split-legend"><span class="lp">Pour ${s.pour} %</span><span class="lc">Contre ${s.contre} %</span><span class="la">Abst. ${s.abs} %</span></div>`;
+  }
+
+  function viewDemogora() {
+    const d = D.demogora;
+    return `<section class="dg-intro">
+        <p>${esc(d.seance)}. Chaque amendement a sa propre egora : débattez-en, puis prenez position. La synthèse est transmise aux député·es avant le vote, pour les aider à mieux représenter la Nation.</p>
+      </section>
+      ${d.items.map(it => `
+        <section class="agenda">
+          <div class="agenda-head"><span class="agenda-time">${esc(it.time)}</span><div><h2>${esc(it.title)}</h2><div class="stage">${esc(it.stage)}</div></div></div>
+          ${it.amendments.map(a => {
+            const my = state.positions[a.id];
+            const count = allPosts().filter(p => p.egora === a.id).length;
+            return `<a class="amend" href="#/e/${a.id}">
+              <div class="amend-top"><strong>${esc(a.num)}</strong><span class="muted">· ${esc(a.article)}</span>${my ? `<span class="stance s-${my}">Vous : ${STANCE[my]}</span>` : `<span class="todo">Donnez votre position</span>`}</div>
+              <p>${esc(a.summary)}</p>
+              ${splitBar(a.split)}
+              <div class="amend-foot">${fmt(a.n)} positions citoyennes · ${count} arguments <span class="go">Débattre →</span></div>
+            </a>`;
+          }).join("")}
+        </section>`).join("")}`;
+  }
+
+  function viewExplorer() {
+    return `<div class="explore">${D.categories.filter(c => c.id !== "demogora").map(c => `
+      <section class="explore-cat"><h2>${c.icon} ${esc(c.label)}</h2>
+        ${D.egoras.filter(e => e.cat === c.id).map(e => `<a class="explore-item" href="#/e/${e.id}">
+          <div><span class="kind kind-${esc(e.kind.toLowerCase())}">${esc(e.kind)}</span><strong>${esc(e.title)}</strong></div>
+          <p>${esc(e.desc)}</p><small>${fmt(e.members)} membres · ${allPosts().filter(p => p.egora === e.id).length} arguments</small></a>`).join("")}
+      </section>`).join("")}
+      <section class="explore-cat"><h2>Bientôt</h2><p class="muted pad">Économie, Sport, Littérature, Europe…</p></section></div>`;
+  }
+
+  function viewEgora(id) {
+    const e = egoraById(id);
+    if (!e) return `<p class="empty">Cette egora n'existe pas.</p>`;
+    const posts = allPosts().filter(p => p.egora === id);
+    const cat = catOf(e.cat);
+    const my = state.positions[id];
+    const a = e.amendment;
+    return `<section class="egora-head ${a ? "dg" : ""}">
+        <div class="banner" style="--h:${hue(e.id)}"><span>${cat.icon}</span></div>
+        <div class="egora-info">
+          <div class="kicker"><span class="kind kind-${esc((a ? "amendement" : e.kind).toLowerCase())}">${esc(a ? "Amendement" : e.kind)}</span> ${esc(cat.label)}</div>
+          <h2>${esc(e.title)}</h2>
+          <p>${esc(e.desc)}</p>
+          <div class="position">
+            <span class="q">${a ? "Votre position sur cet amendement" : "Votre position : « " + esc(e.question) + " »"}</span>
+            <div class="pos-btns">${["pour", "contre", "abs"].map(s => `<button type="button" class="r-${s} ${my === s ? "on" : ""}" data-pos="${s}" aria-pressed="${my === s}">${icon(STANCE_IC[s])}${STANCE[s]}</button>`).join("")}</div>
+          </div>
+          ${a ? `<div class="synth"><div class="synth-head">${icon("landmark")} Synthèse citoyenne transmise aux député·es</div>${splitBar(a.split)}
+            <small>${fmt(a.n)} positions de pseudonymes vérifiés. Ce n'est pas un sondage représentatif : c'est un signal, publié avec les meilleurs arguments de chaque camp.</small></div>` : ""}
+        </div>
+      </section>
+      ${composer(id)}
+      ${thermo(posts)}
+      ${feedHtml(posts, e.cat)}`;
+  }
+
+  // ---------- right column ----------
+  function renderRightcol(route) {
+    let html = `<div class="search">${icon("search")}<input type="search" id="search" placeholder="Chercher une egora" value="${esc(state.search)}" autocomplete="off"></div><div id="search-results"></div>`;
+    const id = route.egora;
+    if (id) {
+      const posts = allPosts().filter(p => p.egora === id && p.stance && !p.isNew);
+      const my = state.positions[id];
+      const best = s => posts.filter(p => p.stance === s).sort((a, b) => egorasScore(b) - egorasScore(a))[0];
+      if (my && my !== "abs") {
+        const other = my === "pour" ? "contre" : "pour";
+        const b = best(other);
+        if (b) html += `<div class="panel steel"><h3>Le meilleur argument de l'autre camp</h3><p class="panel-sub">Vous êtes « ${STANCE[my].toLowerCase()} ». Voici l'argument « ${STANCE[other].toLowerCase()} » le plus apprécié par plusieurs camps.</p>
+          <blockquote>${esc(b.text)}</blockquote><cite>${esc(b.author)}</cite></div>`;
+      } else {
+        const bp = best("pour"), bc = best("contre");
+        html += `<div class="panel steel"><h3>Les meilleurs arguments de chaque camp</h3><p class="panel-sub">Prenez position pour voir l'argument adverse le plus solide.</p>
+          ${bp ? `<div class="mini"><span class="stance s-pour">Pour</span><p>${esc(bp.text.slice(0, 150))}…</p></div>` : ""}
+          ${bc ? `<div class="mini"><span class="stance s-contre">Contre</span><p>${esc(bc.text.slice(0, 150))}…</p></div>` : ""}</div>`;
+      }
+    } else {
+      html += `<div class="panel"><h3>Egoras sereines du moment</h3>
+        ${D.egoras.slice().sort((a, b) => b.members - a.members).slice(0, 4).map(e => `<a class="trend" href="#/e/${e.id}"><small>${esc(catOf(e.cat).label)} · ${esc(e.kind)}</small><strong>${esc(e.title)}</strong><small>${fmt(e.members)} membres</small></a>`).join("")}
+        <a class="panel-more" href="#/explorer">Voir plus</a></div>`;
+    }
+    html += `<div class="panel algo"><h3>Comment est classé ce fil ?</h3>
+      ${state.mode === "classic"
+        ? `<p>Fil classique : tri par <strong>engagement</strong> (likes, partages, réponses). C'est ce que font la plupart des réseaux : la colère fait réagir, donc elle monte.</p>`
+        : `<p class="formula">score = 0,40 · rapprochement<br>+ 0,25 · argumentation<br>+ 0,20 · (1 − emballement)<br>+ 0,05 · énergie positive<br>+ 0,10 · fraîcheur</p>
+           <p>L'<strong>emballement</strong> vient du modèle valence/arousal : il ne s'active que si le message est à la fois très énergique et très négatif. Rien n'est supprimé, ce qui est hostile n'est juste pas poussé.</p>`}
+    </div>`;
+    html += adCard(id ? egoraById(id).cat : "philosophie", 1, false);
+    html += `<div class="rc-footer"><a href="apropos.html">Qu'est-ce qu'Egoras ?</a> · <span>Démo, données fictives</span> · <span>Hi!ckathon #7</span></div>`;
+    $("#rightcol").innerHTML = html;
+    renderSearch();
+  }
+  function renderSearch() {
+    const box = $("#search-results");
+    if (!box) return;
+    const q = state.search.trim().toLowerCase();
+    if (!q) { box.innerHTML = ""; return; }
+    const hits = D.egoras.concat(amendments.map(a => egoraById(a.id))).filter(e => (e.title + " " + e.desc).toLowerCase().includes(q)).slice(0, 6);
+    box.innerHTML = `<div class="panel results">${hits.length ? hits.map(e => `<a class="trend" href="#/e/${e.id}"><strong>${esc(e.title)}</strong><small>${esc(catOf(e.cat).label)}</small></a>`).join("") : `<p class="muted">Aucune egora trouvée.</p>`}</div>`;
+  }
+
+  // ---------- routing ----------
+  function parseRoute() {
+    const h = location.hash.replace(/^#\/?/, "");
+    if (h.startsWith("e/")) return { view: "egora", egora: h.slice(2) };
+    if (h === "demogora" || h === "explorer") return { view: h };
+    return { view: "accueil" };
+  }
+  function render(keepScroll) {
+    const route = parseRoute();
+    const y = window.scrollY;
+    renderLeftnav(route);
+    renderHeader(route);
+    $("#main").innerHTML = route.view === "egora" ? viewEgora(route.egora)
+      : route.view === "demogora" ? viewDemogora()
+      : route.view === "explorer" ? viewExplorer() : viewHome();
+    renderRightcol(route);
+    if (keepScroll) window.scrollTo(0, y);
+  }
+
+  // ---------- events ----------
+  document.addEventListener("click", ev => {
+    const t = ev.target.closest("button");
+    if (!t) return;
+    if (t.dataset.mode) { state.mode = t.dataset.mode; save("mode", state.mode); render(true); return; }
+    if (t.dataset.action === "back") { history.length > 1 ? history.back() : (location.hash = "#/accueil"); return; }
+    if (t.dataset.action === "compose") {
+      let ta = $(".composer textarea");
+      if (!ta) { location.hash = "#/accueil"; setTimeout(() => { const x = $(".composer textarea"); x && x.focus(); }, 50); return; }
+      ta.scrollIntoView({ behavior: "smooth", block: "center" }); ta.focus(); return;
+    }
+    if (t.dataset.why) { const id = +t.dataset.why; state.openWhy.has(id) ? state.openWhy.delete(id) : state.openWhy.add(id); render(true); return; }
+    if (t.dataset.react) {
+      const id = +t.closest(".post").dataset.id;
+      state.reactions[id] = state.reactions[id] === t.dataset.react ? undefined : t.dataset.react;
+      save("reactions", state.reactions); render(true); return;
+    }
+    if (t.dataset.pos) {
+      const id = parseRoute().egora;
+      state.positions[id] = state.positions[id] === t.dataset.pos ? undefined : t.dataset.pos;
+      save("positions", state.positions); render(true); return;
+    }
+  });
+
+  document.addEventListener("input", ev => {
+    if (ev.target.id === "search") { state.search = ev.target.value; renderSearch(); return; }
+    if (ev.target.name !== "text") return;
+    const form = ev.target.closest(".composer");
+    const t = ev.target.value;
+    const s = scoreText(t);
+    const m = mirrorMessage(s, t.trim().length);
+    const box = $(".mirror", form);
+    box.className = "mirror " + m.cls;
+    $(".mirror-text", box).textContent = m.text;
+    $(".mirror-scores", box).textContent = t.trim().length >= 8 ? `valence ${s.valence.toFixed(2)} · arousal ${s.arousal.toFixed(2)}` : "";
+    ev.target.style.height = "auto"; ev.target.style.height = ev.target.scrollHeight + "px";
+  });
+
+  document.addEventListener("submit", ev => {
+    if (!ev.target.classList.contains("composer")) return;
+    ev.preventDefault();
+    const f = ev.target;
+    const text = f.text.value.trim();
+    if (!text) { f.text.focus(); return; }
+    const egora = f.dataset.egora || f.egora.value;
+    const stance = (f.querySelector('input[name="stance"]:checked') || {}).value || null;
+    const s = scoreText(text);
+    state.myPosts.unshift({
+      id: 1000 + state.myPosts.length, egora, author: D.me.pseudo, stance,
+      text, valence: s.valence, arousal: s.arousal, args: s.args, bridging: 0, camps: 0, engagement: 0, replies: 0, ageH: 0.01, isNew: true
+    });
+    if (stance) { state.positions[egora] = stance; save("positions", state.positions); }
+    render(true);
+  });
+
+  window.addEventListener("hashchange", () => { state.openWhy.clear(); render(false); window.scrollTo(0, 0); });
+  render(false);
+})();

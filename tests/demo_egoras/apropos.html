@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Qu'est-ce qu'Egoras ?</title>
+  <meta name="description" content="Egoras : un réseau social de débat qui récompense ce qui rapproche et argumente, pas ce qui enflamme.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231f4e5f'/%3E%3Cpath d='M14 46h36M18 42V26M28 42V26M36 42V26M46 42V26M12 24l20-10 20 10z' stroke='%23f4ead7' stroke-width='4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .about { max-width: 920px; margin: 0 auto; padding: 0 24px 60px; }
+    .hero { text-align: center; padding: 64px 0 40px; }
+    .hero .kicker { display: block; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); font-weight: 700; }
+    .hero h1 { font-size: clamp(34px, 6vw, 56px); margin: 10px 0 14px; letter-spacing: -.02em; }
+    .hero p { font-size: 18px; color: var(--ink-2); max-width: 640px; margin: 0 auto; }
+    .hero .cta { display: inline-block; margin-top: 26px; background: var(--brand); color: #fff; text-decoration: none; font-weight: 700; padding: 12px 26px; border-radius: 999px; }
+    .hero .cta:hover { background: var(--brand-2); }
+    .about section { margin-top: 46px; }
+    .about h2 { font-size: 28px; margin-bottom: 12px; }
+    .about section > p { color: var(--ink-2); font-size: 16px; max-width: 720px; }
+    .etym { font-style: italic; color: var(--ink-3); }
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 18px; }
+    .stat { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow); }
+    .stat b { display: block; font-family: Fraunces, Georgia, serif; font-size: 34px; color: var(--contre); line-height: 1.1; }
+    .stat span { font-size: 14px; color: var(--ink-2); }
+    .stat small { display: block; color: var(--ink-3); font-size: 12px; margin-top: 6px; }
+    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; margin-top: 18px; }
+    .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; box-shadow: var(--shadow); }
+    .card h3 { font-size: 18px; margin-bottom: 6px; }
+    .card p { margin: 0; color: var(--ink-2); font-size: 14.5px; }
+    .card .ic { font-size: 24px; display: block; margin-bottom: 6px; }
+    .demogora-box { background: linear-gradient(160deg, #1f4e5f, #2d6a7f); color: #fff; border-radius: 18px; padding: 28px; margin-top: 18px; }
+    .demogora-box h3 { font-size: 24px; margin-bottom: 8px; }
+    .demogora-box p, .demogora-box li { color: #e3eef1; }
+    .demogora-box ol { padding-left: 20px; margin: 12px 0 0; }
+    .demogora-box li { margin: 6px 0; }
+    .formula-big { font-family: ui-monospace, Menlo, monospace; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; font-size: 14.5px; line-height: 1.8; margin-top: 14px; overflow-x: auto; }
+    table.cases { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 14px; background: var(--surface); border-radius: 12px; overflow: hidden; }
+    .cases th, .cases td { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: left; }
+    .cases th { background: var(--surface-2); font-size: 12.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-3); }
+    .ok { color: var(--pour); font-weight: 700; } .no { color: var(--contre); font-weight: 700; } .mid { color: var(--accent); font-weight: 700; }
+    .principles { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 10px; }
+    .principles li { background: var(--surface); border-left: 4px solid var(--brand-2); border-radius: 8px; padding: 12px 16px; }
+    .back { display: inline-block; margin-top: 50px; font-weight: 700; color: var(--brand); text-decoration: none; }
+    .table-wrap { overflow-x: auto; }
+    @media (max-width: 760px) {
+      .about { padding: 0 16px 40px; }
+      .stats, .grid { grid-template-columns: 1fr; }
+      .hero { padding: 40px 0 20px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="demo-banner">Démo de hackathon · Hi!ckathon #7 « IA &amp; Démocratie »</div>
+  <header class="topbar">
+    <a class="brand" href="index.html" aria-label="Retour à Egoras">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M14 46h36M18 42V26M28 42V26M36 42V26M46 42V26M12 24l20-10 20 10z"/></svg></span>
+      <span class="brand-name">Egoras</span>
+    </a>
+  </header>
+
+  <main class="about">
+    <section class="hero">
+      <div class="kicker">Qu'est-ce qu'Egoras ?</div>
+      <h1>Débattre sans s'enflammer.</h1>
+      <p>Egoras est un réseau social dédié aux débats politiques, philosophiques et culturels, où l'algorithme met en avant ce qui <strong>rapproche et argumente</strong>, pas ce qui provoque la colère.</p>
+      <a class="cta" href="index.html">Voir la démo →</a>
+    </section>
+
+    <section>
+      <h2>Le nom</h2>
+      <p>De l'<em>agora</em>, la place publique d'Athènes où les citoyens débattaient. Une <strong>egora</strong> est un fil consacré à un sujet précis : une loi, un amendement, un film, une question philosophique. <strong>Egoras</strong>, c'est l'ensemble de ces places publiques.</p>
+    </section>
+
+    <section>
+      <h2>Le problème</h2>
+      <p>Les réseaux sociaux actuels ne sont pas conçus pour le débat. Ils classent les messages par engagement, et la colère engage plus que tout le reste. Résultat : les messages les plus hostiles sont les plus vus, chacun reste dans sa bulle, et beaucoup de citoyens se détournent de la vie démocratique.</p>
+      <div class="stats">
+        <div class="stat"><b>+ 20 %</b><span>de partages pour chaque mot moral et émotionnel ajouté à un tweet politique.</span><small>Brady et al., PNAS, 2017</small></div>
+        <div class="stat"><b>+ 67 %</b><span>de chances de partage pour chaque mot visant « l'autre camp » sur Facebook et Twitter.</span><small>Rathje et al., PNAS, 2021</small></div>
+        <div class="stat"><b>52,5 %</b><span>d'abstention au 1er tour des législatives de 2022, et 66,7 % aux régionales de 2021.</span><small>Ministère de l'Intérieur</small></div>
+      </div>
+      <p style="margin-top:18px">La colère paie, mais ce n'est pas une fatalité : <strong>ce qu'un algorithme récompense est un choix de design.</strong> Egoras fait un autre choix.</p>
+    </section>
+
+    <section>
+      <h2>Ce qui change</h2>
+      <div class="grid">
+        <div class="card"><span class="ic">🗣️</span><h3>Liberté d'expression totale</h3><p>Rien n'est supprimé pour son ton. Mais la liberté de parole n'est pas un droit à l'amplification : les messages haineux restent publics, ils ne sont simplement pas poussés.</p></div>
+        <div class="card"><span class="ic">⚖️</span><h3>Pour, contre, abstention</h3><p>Pas de like ni de dislike affichés. On réagit en prenant position, et les compteurs de popularité disparaissent : on lit un argument pour ce qu'il dit, pas pour son score.</p></div>
+        <div class="card"><span class="ic">🌉</span><h3>Fin de la bulle</h3><p>Un message monte s'il est jugé utile par des personnes qui sont d'habitude en désaccord (le « bridging »). Et dès que vous prenez position, on vous montre le meilleur argument de l'autre camp, pas le pire.</p></div>
+        <div class="card"><span class="ic">📌</span><h3>Notes de la communauté</h3><p>Du contexte factuel ajouté sous un message, affiché seulement s'il est approuvé par plusieurs camps. Une brigade d'un seul bord ne suffit pas.</p></div>
+        <div class="card"><span class="ic">🎭</span><h3>Pseudonymat vérifié</h3><p>Un humain, un compte, vérifié une seule fois par un tiers et jamais affiché. On peut défendre une opinion minoritaire sans s'exposer, et sans armée de faux comptes.</p></div>
+        <div class="card"><span class="ic">📰</span><h3>Médias présents, sans privilège</h3><p>Les médias ont un compte labellisé pour décrypter et vérifier. Ils sont classés avec les mêmes règles que tout le monde, sans visibilité payée.</p></div>
+        <div class="card"><span class="ic">📣</span><h3>Publicité contextuelle</h3><p>Egoras est financé par la publicité, choisie selon l'egora et jamais selon votre profil. L'algorithme de classement ne voit jamais les revenus. Pas de publicité politique.</p></div>
+        <div class="card"><span class="ic">🔍</span><h3>« Pourquoi je vois ça ? »</h3><p>Chaque message affiche les raisons de sa place dans le fil, avec le détail du score. Les poids de l'algorithme sont publics.</p></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Demogora : le Parlement en débat</h2>
+      <p>Demogora est une egora à part, branchée sur l'agenda de l'Assemblée nationale.</p>
+      <div class="demogora-box">
+        <h3>Chaque jour, l'ordre du jour devient un débat citoyen.</h3>
+        <ol>
+          <li>Chaque point de l'ordre du jour, et chaque amendement, a sa propre egora.</li>
+          <li>Tout le monde peut en débattre, puis se positionner : pour, contre ou abstention.</li>
+          <li>Avant le vote, les député·es reçoivent une synthèse : la répartition des positions et les arguments les plus appréciés de chaque camp.</li>
+        </ol>
+        <p style="margin-top:14px">L'objectif : aider les député·es à mieux <strong>représenter la Nation</strong>, et redonner à chacun une raison concrète de s'impliquer, face à une abstention qui progresse.</p>
+      </div>
+    </section>
+
+    <section>
+      <h2>Comment fonctionne le classement</h2>
+      <p>Notre équipe entraîne un modèle qui mesure, dans un discours, la <strong>valence</strong> (ton positif ou négatif) et l'<strong>arousal</strong> (niveau d'énergie). Nous l'utilisons pour détecter l'<em>emballement</em> : un message à la fois très énergique et très négatif.</p>
+      <div class="formula-big">
+        score = 0,40 · rapprochement (approuvé par plusieurs camps)<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;+ 0,25 · argumentation (raisons, exemples, sources)<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;+ 0,20 · (1 − emballement)<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;+ 0,05 · énergie positive<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;+ 0,10 · fraîcheur
+      </div>
+      <div class="table-wrap">
+      <table class="cases">
+        <thead><tr><th>Type de message</th><th>Valence</th><th>Arousal</th><th>Effet</th></tr></thead>
+        <tbody>
+          <tr><td>Argument posé</td><td>neutre</td><td>bas</td><td class="ok">Mis en avant</td></tr>
+          <tr><td>Désaccord ferme mais argumenté</td><td>négative</td><td>moyen</td><td class="ok">Pas pénalisé</td></tr>
+          <tr><td>Enthousiasme argumenté</td><td>positive</td><td>haut</td><td class="ok">Légèrement favorisé</td></tr>
+          <tr><td>Indignation</td><td>négative</td><td>haut</td><td class="mid">Dépend du rapprochement</td></tr>
+          <tr><td>Attaque, haine</td><td>très négative</td><td>très haut</td><td class="no">Public, mais pas poussé</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p style="margin-top:14px">Valence négative ne veut pas dire haine : punir le négatif, ce serait censurer le désaccord, donc le débat lui-même. C'est pourquoi le rapprochement entre camps pèse plus lourd que le ton.</p>
+    </section>
+
+    <section>
+      <h2>Nos principes</h2>
+      <ul class="principles">
+        <li><strong>Liberté de parole, amplification raisonnée.</strong> On ne supprime pas, on choisit ce qu'on pousse, et on l'explique.</li>
+        <li><strong>Transparence.</strong> Poids du classement publics, et à terme votés par la communauté de chaque egora.</li>
+        <li><strong>Réduire la bulle, pas forcer l'exposition.</strong> Montrer le meilleur argument adverse, jamais le plus caricatural.</li>
+        <li><strong>Un signal, pas un sondage.</strong> Les positions Demogora éclairent les député·es, elles ne remplacent pas le vote.</li>
+      </ul>
+    </section>
+
+    <a class="back" href="index.html">← Retour à la démo</a>
+  </main>
+
+  <footer class="site-footer">
+    <p>Egoras · Hi!ckathon #7 « IA &amp; Démocratie » · démo, données fictives.</p>
+  </footer>
+</body>
+</html>
