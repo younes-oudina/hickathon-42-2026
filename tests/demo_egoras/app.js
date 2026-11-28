@@ -6,12 +6,17 @@
   // ---------- state ----------
   const state = {
     mode: load("mode", "egoras"),          // "egoras" | "classic"
-    reactions: load("reactions", {}),      // postId -> pour|contre|abs
-    positions: load("positions", {}),      // egoraId -> pour|contre|abs (my position on the question)
+    reactions: load("agree", {}),          // postId -> agreement gauge -100..+100 (never shown publicly)
+    positions: migratePositions(load("positions", {})), // egoraId -> position gauge -100 (contre) .. +100 (pour)
     myPosts: [],                           // posts written in this session
     openWhy: new Set(),
     search: ""
   };
+  function migratePositions(o) {          // older versions stored "pour" | "contre" | "abs"
+    const m = { pour: 60, contre: -60, abs: 0 };
+    Object.keys(o).forEach(k => { if (typeof o[k] === "string") o[k] = m[o[k]]; if (typeof o[k] !== "number") delete o[k]; });
+    return o;
+  }
   function load(k, d) { try { const v = localStorage.getItem("egoras:" + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
   function save(k, v) { try { localStorage.setItem("egoras:" + k, JSON.stringify(v)); } catch (e) { /* private mode */ } }
 
@@ -135,6 +140,28 @@
   function ago(h) { if (h < 0.05) return "à l'instant"; if (h < 1) return Math.max(1, Math.round(h * 60)) + " min"; return Math.round(h) + " h"; }
   const STANCE = { pour: "Pour", contre: "Contre", abs: "Abstention" };
   const STANCE_IC = { pour: "check", contre: "cross", abs: "circle" };
+
+  // ---------- position gauge ("jauge") ----------
+  // Instead of voting pour / contre / abstention, people place themselves on a scale:
+  // -100 = fully contre, 0 = undecided, +100 = fully pour. Same scale to agree with a post.
+  const GAUGE_CAMPS = [[-60, "Fortement contre"], [-21, "Plutôt contre"], [20, "Partagé·e"], [59, "Plutôt pour"], [100, "Fortement pour"]];
+  const gaugeLabel = g => GAUGE_CAMPS.find(c => g <= c[0])[1];
+  const gaugeStance = g => g == null ? null : g > 20 ? "pour" : g < -20 ? "contre" : "abs";
+  const postGauge = p => p.gauge != null ? p.gauge : p.stance ? { pour: 60, contre: -60, abs: 0 }[p.stance] : null;
+  const signed = g => (g > 0 ? "+" : "") + g;
+  function gaugeChip(g) {
+    if (g == null) return "";
+    return `<span class="gchip s-${gaugeStance(g)}" title="Position de l'auteur sur la jauge : ${signed(g)}"><i class="gmini"><b style="--x:${(g + 100) / 2}%"></b></i>${gaugeLabel(g)}</span>`;
+  }
+  function gaugeSlider(name, value, opts = {}) {
+    const set = value != null;
+    const v = set ? value : 0;
+    return `<div class="jauge ${set ? "" : "unset"} ${opts.small ? "small" : ""}" ${opts.attrs || ""}>
+      ${opts.small ? "" : `<div class="jauge-ends"><span class="lc">Contre</span><span class="la">Partagé</span><span class="lp">Pour</span></div>`}
+      <input type="range" name="${name}" min="-100" max="100" step="5" value="${v}" aria-label="${esc(opts.label || "Ma position")}" aria-valuetext="${set ? gaugeLabel(v) : "Pas encore positionné"}">
+      <output class="jauge-val">${set ? (opts.numberOnly ? `<b>${signed(v)}</b>` : `${gaugeLabel(v)} <b>${signed(v)}</b>`) : esc(opts.hint || "Glissez pour vous positionner")}</output>
+    </div>`;
+  }
   const shortTitle = e => e.short || e.title;
 
   // ---------- left nav ----------
@@ -218,7 +245,7 @@
           <span class="dot">·</span><span class="time">${ago(p.ageH)}</span>
         </div>
         <div class="post-context">
-          ${p.stance ? `<span class="stance s-${p.stance}">${STANCE[p.stance]}</span>` : ""}
+          ${gaugeChip(postGauge(p))}
           <a href="#/e/${e.id}" class="in-egora">dans ${esc(shortTitle(e))}</a>
         </div>
         <p class="text">${esc(p.text)}</p>
@@ -228,7 +255,7 @@
           ${classic
             ? `<span class="act heart">${icon("heart")}<span>${fmt(Math.round(p.engagement * 0.7))}</span></span>
                <span class="act repost">${icon("repost")}<span>${fmt(Math.round(p.engagement * 0.2))}</span></span>`
-            : ["pour", "contre", "abs"].map(s => `<button type="button" class="act stance-btn r-${s} ${my === s ? "on" : ""}" data-react="${s}" aria-pressed="${my === s}" title="${STANCE[s]} (non compté publiquement)">${icon(STANCE_IC[s])}<span>${s === "abs" ? "Abst." : STANCE[s]}</span></button>`).join("")}
+            : `<div class="act agree" title="Votre accord avec ce message (jamais affiché publiquement)"><span class="agree-q">D'accord ?</span>${gaugeSlider("agree", typeof my === "number" ? my : null, { small: true, numberOnly: true, label: "Mon accord avec ce message", hint: "—", attrs: `data-agree="${p.id}"` })}</div>`}
           <button type="button" class="act why-btn ${open ? "on" : ""}" data-why="${p.id}" aria-expanded="${open}">${icon("info")}<span>Pourquoi je vois ça ?</span></button>
         </div>
         ${open ? `<div class="why">
@@ -273,7 +300,7 @@
   }
 
   function composer(egoraId) {
-    const pos = egoraId ? (state.positions[egoraId] || "") : "";
+    const pos = egoraId ? state.positions[egoraId] : undefined;
     const choices = D.egoras.map(e => `<option value="${e.id}">${esc(e.title)}</option>`).join("") +
       amendments.map(a => `<option value="${a.id}">Demogora · ${esc(a.num)}</option>`).join("");
     return `<form class="composer" data-egora="${egoraId || ""}">
@@ -283,9 +310,7 @@
         <textarea name="text" rows="2" maxlength="800" placeholder="Quel est votre argument ?"></textarea>
         <div class="mirror" aria-live="polite"><span>🪞</span><span class="mirror-text">Le miroir analyse le ton de votre message pendant que vous écrivez. Il ne bloque jamais rien.</span><span class="mirror-scores"></span></div>
         <div class="composer-bottom">
-          <div class="stance-pick" role="radiogroup" aria-label="Ma position">
-            ${["pour", "contre", "abs"].map(s => `<label class="r-${s}"><input type="radio" name="stance" value="${s}" ${pos === s ? "checked" : ""}><span>${STANCE[s]}</span></label>`).join("")}
-          </div>
+          <div class="stance-pick">${gaugeSlider("gauge", pos, { small: true, label: "Ma position", hint: "Ma position" })}</div>
           <button type="submit" class="btn-primary">Publier</button>
         </div>
       </div>
@@ -305,10 +330,16 @@
       ${feedHtml(posts)}`;
   }
 
-  function splitBar(s) {
-    return `<div class="split" aria-label="Pour ${s.pour} %, contre ${s.contre} %, abstention ${s.abs} %">
-      <i class="p" style="--w:${s.pour}%"></i><i class="c" style="--w:${s.contre}%"></i><i class="a" style="--w:${s.abs}%"></i></div>
-      <div class="split-legend"><span class="lp">Pour ${s.pour} %</span><span class="lc">Contre ${s.contre} %</span><span class="la">Abst. ${s.abs} %</span></div>`;
+  // Distribution of the citizens' gauge, in 5 camps from "fortement contre" to "fortement pour".
+  function splitBar(s, a) {
+    const hist = (a && a.hist) || [s.contre / 2, s.contre / 2, s.abs, s.pour / 2, s.pour / 2].map(Math.round);
+    const avg = a && a.avg != null ? a.avg : Math.round(0.6 * (s.pour - s.contre));
+    const max = Math.max(1, ...hist);
+    return `<div class="dist" aria-label="Répartition sur la jauge : ${GAUGE_CAMPS.map((c, i) => c[1] + " " + hist[i] + " %").join(", ")}">
+        ${hist.map((h, i) => `<div class="dcol c${i}" title="${GAUGE_CAMPS[i][1]} : ${h} %"><i style="--h:${(h / max * 100).toFixed(0)}%"></i><small>${h} %</small></div>`).join("")}
+      </div>
+      <div class="dist-axis"><span>Contre</span><span class="avg" style="--x:${(avg + 100) / 2}%">moyenne ${signed(avg)}</span><span>Pour</span></div>
+      <div class="split-legend"><span class="lc">Contre ${s.contre} %</span><span class="la">Partagés ${s.abs} %</span><span class="lp">Pour ${s.pour} %</span></div>`;
   }
 
   function viewDemogora() {
@@ -323,9 +354,9 @@
             const my = state.positions[a.id];
             const count = allPosts().filter(p => p.egora === a.id).length;
             return `<a class="amend" href="#/e/${a.id}">
-              <div class="amend-top"><strong>${esc(a.num)}</strong><span class="muted">· ${esc(a.article)}</span>${my ? `<span class="stance s-${my}">Vous : ${STANCE[my]}</span>` : `<span class="todo">Donnez votre position</span>`}</div>
+              <div class="amend-top"><strong>${esc(a.num)}</strong><span class="muted">· ${esc(a.article)}</span>${my != null ? `<span class="stance s-${gaugeStance(my)}">Vous : ${gaugeLabel(my)} (${signed(my)})</span>` : `<span class="todo">Placez-vous sur la jauge</span>`}</div>
               <p>${esc(a.summary)}</p>
-              ${splitBar(a.split)}
+              ${splitBar(a.split, a)}
               <div class="amend-foot">${fmt(a.n)} positions citoyennes · ${count} arguments <span class="go">Débattre →</span></div>
             </a>`;
           }).join("")}
@@ -357,9 +388,10 @@
           <p>${esc(e.desc)}</p>
           <div class="position">
             <span class="q">${a ? "Votre position sur cet amendement" : "Votre position : « " + esc(e.question) + " »"}</span>
-            <div class="pos-btns">${["pour", "contre", "abs"].map(s => `<button type="button" class="r-${s} ${my === s ? "on" : ""}" data-pos="${s}" aria-pressed="${my === s}">${icon(STANCE_IC[s])}${STANCE[s]}</button>`).join("")}</div>
+            ${gaugeSlider("position", my, { label: "Ma position sur la jauge", attrs: 'data-position="1"' })}
+            ${my != null ? `<button type="button" class="link-btn" data-action="clear-pos">Retirer ma position</button>` : ""}
           </div>
-          ${a ? `<div class="synth"><div class="synth-head">${icon("landmark")} Synthèse citoyenne transmise aux député·es</div>${splitBar(a.split)}
+          ${a ? `<div class="synth"><div class="synth-head">${icon("landmark")} Synthèse citoyenne transmise aux député·es</div>${splitBar(a.split, a)}
             <small>${fmt(a.n)} positions de pseudonymes vérifiés. Ce n'est pas un sondage représentatif : c'est un signal, publié avec les meilleurs arguments de chaque camp.</small></div>` : ""}
         </div>
       </section>
@@ -373,17 +405,18 @@
     let html = `<div class="search">${icon("search")}<input type="search" id="search" placeholder="Chercher une egora" value="${esc(state.search)}" autocomplete="off"></div><div id="search-results"></div>`;
     const id = route.egora;
     if (id) {
-      const posts = allPosts().filter(p => p.egora === id && p.stance && !p.isNew);
-      const my = state.positions[id];
-      const best = s => posts.filter(p => p.stance === s).sort((a, b) => egorasScore(b) - egorasScore(a))[0];
+      const posts = allPosts().filter(p => p.egora === id && postGauge(p) != null && !p.isNew);
+      const myG = state.positions[id];
+      const my = myG == null ? null : gaugeStance(myG);
+      const best = s => posts.filter(p => gaugeStance(postGauge(p)) === s).sort((a, b) => egorasScore(b) - egorasScore(a))[0];
       if (my && my !== "abs") {
         const other = my === "pour" ? "contre" : "pour";
         const b = best(other);
-        if (b) html += `<div class="panel steel"><h3>Le meilleur argument de l'autre camp</h3><p class="panel-sub">Vous êtes « ${STANCE[my].toLowerCase()} ». Voici l'argument « ${STANCE[other].toLowerCase()} » le plus apprécié par plusieurs camps.</p>
+        if (b) html += `<div class="panel steel"><h3>Le meilleur argument de l'autre camp</h3><p class="panel-sub">Vous êtes « ${gaugeLabel(myG).toLowerCase()} ». Voici l'argument « ${STANCE[other].toLowerCase()} » le plus apprécié par plusieurs camps.</p>
           <blockquote>${esc(b.text)}</blockquote><cite>${esc(b.author)}</cite></div>`;
       } else {
         const bp = best("pour"), bc = best("contre");
-        html += `<div class="panel steel"><h3>Les meilleurs arguments de chaque camp</h3><p class="panel-sub">Prenez position pour voir l'argument adverse le plus solide.</p>
+        html += `<div class="panel steel"><h3>Les meilleurs arguments de chaque camp</h3><p class="panel-sub">Placez-vous sur la jauge pour voir l'argument adverse le plus solide.</p>
           ${bp ? `<div class="mini"><span class="stance s-pour">Pour</span><p>${esc(bp.text.slice(0, 150))}…</p></div>` : ""}
           ${bc ? `<div class="mini"><span class="stance s-contre">Contre</span><p>${esc(bc.text.slice(0, 150))}…</p></div>` : ""}</div>`;
       }
@@ -443,19 +476,30 @@
       ta.scrollIntoView({ behavior: "smooth", block: "center" }); ta.focus(); return;
     }
     if (t.dataset.why) { const id = +t.dataset.why; state.openWhy.has(id) ? state.openWhy.delete(id) : state.openWhy.add(id); render(true); return; }
-    if (t.dataset.react) {
-      const id = +t.closest(".post").dataset.id;
-      state.reactions[id] = state.reactions[id] === t.dataset.react ? undefined : t.dataset.react;
-      save("reactions", state.reactions); render(true); return;
-    }
-    if (t.dataset.pos) {
-      const id = parseRoute().egora;
-      state.positions[id] = state.positions[id] === t.dataset.pos ? undefined : t.dataset.pos;
+    if (t.dataset.action === "clear-pos") {
+      delete state.positions[parseRoute().egora];
       save("positions", state.positions); render(true); return;
     }
   });
 
+  // Live label while dragging a gauge; the value is saved on "change" (when released).
+  function syncGauge(input) {
+    const box = input.closest(".jauge"), v = +input.value;
+    box.classList.remove("unset");
+    input.setAttribute("aria-valuetext", gaugeLabel(v));
+    $(".jauge-val", box).innerHTML = box.classList.contains("small") && box.dataset.agree ? `<b>${signed(v)}</b>` : `${gaugeLabel(v)} <b>${signed(v)}</b>`;
+    box.style.setProperty("--x", (v + 100) / 2 + "%");
+  }
+  document.addEventListener("change", ev => {
+    const el = ev.target;
+    if (el.type !== "range") return;
+    const box = el.closest(".jauge");
+    if (box.dataset.agree) { state.reactions[box.dataset.agree] = +el.value; save("agree", state.reactions); return; }
+    if (box.dataset.position) { state.positions[parseRoute().egora] = +el.value; save("positions", state.positions); render(true); }
+  });
+
   document.addEventListener("input", ev => {
+    if (ev.target.type === "range" && ev.target.closest(".jauge")) { syncGauge(ev.target); return; }
     if (ev.target.id === "search") { state.search = ev.target.value; renderSearch(); return; }
     if (ev.target.name !== "text") return;
     const form = ev.target.closest(".composer");
@@ -476,13 +520,15 @@
     const text = f.text.value.trim();
     if (!text) { f.text.focus(); return; }
     const egora = f.dataset.egora || f.egora.value;
-    const stance = (f.querySelector('input[name="stance"]:checked') || {}).value || null;
+    const gBox = f.querySelector('.jauge');
+    const gauge = gBox && !gBox.classList.contains("unset") ? +f.gauge.value : null;
+    const stance = gaugeStance(gauge);
     const s = scoreText(text);
     state.myPosts.unshift({
-      id: 1000 + state.myPosts.length, egora, author: D.me.pseudo, stance,
+      id: 1000 + state.myPosts.length, egora, author: D.me.pseudo, stance, gauge,
       text, valence: s.valence, arousal: s.arousal, args: s.args, bridging: 0, camps: 0, engagement: 0, replies: 0, ageH: 0.01, isNew: true
     });
-    if (stance) { state.positions[egora] = stance; save("positions", state.positions); }
+    if (gauge != null) { state.positions[egora] = gauge; save("positions", state.positions); }
     render(true);
   });
 
