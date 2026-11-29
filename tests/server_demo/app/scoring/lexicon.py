@@ -18,7 +18,7 @@ Two scorers
 - ``CalibratedWordMedianScorer`` (default): same medians, then mapped through their
   percentiles on the dataset (lexicon_fr_quantiles.json). Medians of words are always
   close to neutral (90 % of speeches have a valence median between 0.46 and 0.63), so
-  without this the "heat" thresholds of the ranking would never fire. The mapping is
+  without this almost every post would sit at the same spot of the tone zone. The mapping is
   monotonic: it changes the scale, not the order.
 """
 import bisect

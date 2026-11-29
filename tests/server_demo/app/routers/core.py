@@ -4,7 +4,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import Session, select
 
-from .. import bridging, gauge as gauge_mod, ranking, services
+from .. import bridging, diversity, gauge as gauge_mod, ranking, services
 from ..config import settings
 from ..auth import current_user, issue_token, optional_user, random_pseudo
 from ..db import get_session
@@ -98,7 +98,7 @@ def home_feed(category: Optional[str] = None, mode: Mode = "egoras",
 
 @router.get("/egoras/{egora_id}/thermometer", tags=["feeds"])
 def egora_thermometer(egora_id: str, session: Session = Depends(get_session)):
-    """Average 'heat' of the debate, overall and per hour over the last 24 h."""
+    """Average tone-zone score of the debate (1 = all posts in the recommended zone), overall and per hour over the last 24 h."""
     return services.thermometer(session, _get_egora(session, egora_id))
 
 
@@ -110,7 +110,7 @@ def best_arguments(egora_id: str, session: Session = Depends(get_session)):
     posts = session.exec(select(Post).where(Post.egora_id == egora_id, Post.parent_id == None)).all()  # noqa: E711
     feed = services.ranked_feed(session, list(posts), "egoras", None)
     best = {}
-    for p in feed["top"]:
+    for p in sorted(feed["top"], key=lambda x: -x["score"]):   # highest relevance per side, not MMR order
         if p["stance"] and p["stance"] not in best:
             best[p["stance"]] = p
     return best
@@ -267,7 +267,7 @@ def rate_note(note_id: int, body: NoteRatingIn, user: User = Depends(current_use
 def score(body: ScoreIn):
     """The 'mirror': tone of a draft before publishing. Same scorer as for posts."""
     valence, arousal, args, name = services.score_text(body.text)
-    return {"valence": valence, "arousal": arousal, "args": args, "heat": ranking.heat(valence, arousal),
+    return {"valence": valence, "arousal": arousal, "args": args, "zone": diversity.zone_score(valence, arousal),
             "scorer": name, "mirror": ranking.mirror(valence, arousal, args, len(body.text.strip()))}
 
 

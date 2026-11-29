@@ -116,27 +116,26 @@
 
     <section>
       <h2>Comment fonctionne le classement</h2>
-      <p>Notre équipe entraîne un modèle qui mesure, dans un discours, la <strong>valence</strong> (ton positif ou négatif) et l'<strong>arousal</strong> (niveau d'énergie). Nous l'utilisons pour détecter l'<em>emballement</em> : un message à la fois très énergique et très négatif.</p>
+      <p>Notre équipe mesure, dans chaque message, la <strong>valence</strong> (ton positif ou négatif) et l'<strong>arousal</strong> (niveau d'énergie). Le classement se fait en trois étapes, chacune appuyée sur la recherche (détail et sources dans CALCULS.md).</p>
       <div class="formula-big">
-        score = 0,40 · rapprochement (approuvé par plusieurs camps)<br>
-        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;+ 0,25 · argumentation (raisons, exemples, sources)<br>
-        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;+ 0,20 · (1 − emballement)<br>
-        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;+ 0,05 · énergie positive<br>
-        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;+ 0,10 · fraîcheur
+        1. Zone de ton : 1 dans la zone recommandée (plutôt positif, énergie modérée), puis décroît<br>
+        2. qualité = 0,50 · rapprochement + 0,30 · argumentation + 0,20 · fraîcheur<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;score = (0,2 + 0,8 · zone) × qualité<br>
+        3. Diversité : le fil alterne les camps de la jauge (pour, contre, partagé…)
       </div>
       <div class="table-wrap">
       <table class="cases">
         <thead><tr><th>Type de message</th><th>Valence</th><th>Arousal</th><th>Effet</th></tr></thead>
         <tbody>
-          <tr><td>Argument posé</td><td>neutre</td><td>bas</td><td class="ok">Mis en avant</td></tr>
-          <tr><td>Désaccord ferme mais argumenté</td><td>négative</td><td>moyen</td><td class="ok">Pas pénalisé</td></tr>
-          <tr><td>Enthousiasme argumenté</td><td>positive</td><td>haut</td><td class="ok">Légèrement favorisé</td></tr>
+          <tr><td>Argument constructif</td><td>plutôt positive</td><td>moyen</td><td class="ok">Mis en avant</td></tr>
+          <tr><td>Enthousiasme argumenté</td><td>positive</td><td>moyen à haut</td><td class="ok">Mis en avant</td></tr>
+          <tr><td>Désaccord ferme mais argumenté</td><td>négative</td><td>moyen</td><td class="mid">Moins poussé, sauf s'il est approuvé par plusieurs camps</td></tr>
           <tr><td>Indignation</td><td>négative</td><td>haut</td><td class="mid">Dépend du rapprochement</td></tr>
           <tr><td>Attaque, haine</td><td>très négative</td><td>très haut</td><td class="no">Public, mais pas poussé</td></tr>
         </tbody>
       </table>
       </div>
-      <p style="margin-top:14px">Valence négative ne veut pas dire haine : punir le négatif, ce serait censurer le désaccord, donc le débat lui-même. C'est pourquoi le rapprochement entre camps pèse plus lourd que le ton.</p>
+      <p style="margin-top:14px">Valence négative ne veut pas dire haine : un désaccord approuvé par plusieurs camps reste mis en avant, quel que soit son ton. Et la dernière étape garantit que le haut du fil montre plusieurs opinions, pas seulement la plus populaire.</p>
     </section>
 
     <section>

@@ -13,7 +13,7 @@ def test_seeded_content(client):
     assert len(a12["histogram"]) == 5 and a12["avg_gauge"] > 0
 
 
-def test_heated_post_is_not_boosted_but_still_public(client):
+def test_off_zone_one_camp_post_is_not_boosted_but_still_public(client):
     feed = client.get("/api/egoras/pl-logement/feed").json()
     low = [p["author"]["pseudo"] for p in feed["not_boosted"]]
     top = [p["author"]["pseudo"] for p in feed["top"]]
@@ -89,7 +89,7 @@ def test_community_note_shows_only_with_cross_camp_support(client):
 
 def test_score_endpoint_and_auth_required(client):
     s = client.post("/api/score", json={"text": "Merci, c'est une analyse utile et solide, selon le rapport."}).json()
-    assert s["mirror"]["level"] == "good" and s["heat"] < 0.2
+    assert s["mirror"]["level"] == "good" and s["zone"] > 0.3
     assert client.post("/api/egoras/pl-vote16/posts", json={"text": "hello"}).status_code == 401
 
 
@@ -108,7 +108,7 @@ def test_admin_media_agenda_rescore_and_compare(client):
 
     assert client.post("/api/admin/rescore", headers=ADMIN).json()["rescored"] > 30
     cmp = client.get("/api/stats/compare?top=10").json()
-    assert cmp["egoras"]["avg_heat"] < cmp["classic"]["avg_heat"]
+    assert cmp["egoras"]["share_off_zone"] < cmp["classic"]["share_off_zone"]
 
 
 def test_frontend_data_js(client):
@@ -120,3 +120,16 @@ def test_frontend_data_js(client):
     assert {"categories", "egoras", "demogora", "posts", "ads"} <= d.keys()
     p = d["posts"][0]
     assert {"egora", "author", "valence", "arousal", "bridging", "args", "camps", "engagement", "ageH"} <= p.keys()
+
+
+def test_v2_feed_shows_several_camps_and_keeps_v1_mode(client):
+    feed = client.get("/api/egoras/dg-1-a12/feed").json()
+    assert feed["mode"] == "egoras"
+    assert all("zone" in p["tone"] for p in feed["top"])
+    camps = {p["gauge_label"] for p in feed["top"][:3] if p["gauge"] is not None}
+    assert len(camps) >= 2
+    assert any(r.startswith("Diversité des opinions") for p in feed["top"] for r in p["why"])
+    assert client.get("/api/egoras/dg-1-a12/feed?mode=bridging_v1").status_code == 422
+    cmp = client.get("/api/stats/compare?top=10").json()
+    assert {"classic", "egoras", "per_egora"} <= cmp.keys()
+    assert cmp["egoras"]["camp_entropy"] >= cmp["classic"]["camp_entropy"]

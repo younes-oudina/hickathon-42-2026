@@ -4,7 +4,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import Session, select
 
-from .. import gauge as gauge_mod, ranking, services
+from .. import diversity, gauge as gauge_mod, services
 from ..auth import issue_token, require_admin
 from ..db import get_session
 from ..models import Category, Egora, Post, User
@@ -58,26 +58,42 @@ def admin_rescore(session: Session = Depends(get_session)):
 
 @router.get("/stats/compare", tags=["research"])
 def compare_feeds(top: int = Query(20, ge=1, le=500), category: Optional[str] = None,
+                  per_egora_top: int = Query(5, ge=1, le=50),
                   session: Session = Depends(get_session)):
-    """The pitch number: top-N of the engagement feed vs the Egoras feed, on the same posts."""
+    """The pitch numbers: top-N of the engagement feed vs the Egoras feed (tone zone + opinion
+    diversity), on the same posts. Metrics in diversity.list_metrics."""
     stmt = select(Post).where(Post.parent_id == None)  # noqa: E711
     if category:
         stmt = stmt.where(Post.egora_id.in_([e.id for e in session.exec(select(Egora).where(Egora.category_id == category))]))
     posts = list(session.exec(stmt).all())
 
-    def summary(mode: str) -> dict:
-        items = services.ranked_feed(session, posts, mode, None)["top"][:top]
-        n = len(items) or 1
-        return {
-            "posts": len(items),
-            "avg_heat": round(sum(p["tone"]["heat"] for p in items) / n, 3),
-            "share_heated": round(sum(1 for p in items if p["tone"]["heat"] > 0.5) / n, 3),
-            "avg_args": round(sum(p["args"] for p in items) / n, 3),
-            "camps_represented": len({gauge_mod.camp_of(p["gauge"]) for p in items if p["gauge"] is not None}),
-            "avg_bridging": round(sum(p["bridging"] for p in items) / n, 3),
-        }
+    def to_item(p: dict) -> diversity.Item:
+        return diversity.Item(p["tone"]["valence"], p["tone"]["arousal"], p["args"], p["bridging"], p["age_hours"], p["gauge"])
 
-    classic, egoras = summary("classic"), summary("egoras")
-    drop = (1 - egoras["avg_heat"] / classic["avg_heat"]) if classic["avg_heat"] else 0.0
-    return {"top": top, "classic": classic, "egoras": egoras, "heat_reduction": round(drop, 3),
-            "weights": ranking.WEIGHTS}
+    def summary(mode: str, ps: list, n_top: int) -> dict:
+        items = services.ranked_feed(session, ps, mode, None)["top"][:n_top]
+        n = len(items) or 1
+        out = {
+            "posts": len(items),
+            "share_off_zone": round(sum(1 for p in items if p["tone"]["zone"] < diversity.ZONE_GATE) / n, 3),
+        }
+        out.update(diversity.list_metrics([to_item(p) for p in items]))
+        return out
+
+    modes = ("classic", "egoras")
+    res = {m: summary(m, posts, top) for m in modes}
+
+    # Per egora (what a user actually sees in one feed): mean of each metric over the egoras' top 5
+    by_egora: dict = {}
+    for p in posts:
+        by_egora.setdefault(p.egora_id, []).append(p)
+    feeds = [ps for ps in by_egora.values() if len(ps) >= 3]
+    per_egora = {}
+    for m in modes:
+        rows = [summary(m, ps, per_egora_top) for ps in feeds]
+        keys = [k for k in rows[0] if k != "posts"] if rows else []
+        per_egora[m] = {k: round(sum(r[k] for r in rows) / len(rows), 3) for k in keys}
+    return {"top": top, **res,
+            "per_egora": {"top": per_egora_top, "egoras_compared": len(feeds), **per_egora},
+            "weights": {"quality": {"bridging": diversity.W_BRIDGING, "args": diversity.W_ARGS, "fresh": diversity.W_FRESH},
+                        "mmr_lambda": diversity.MMR_LAMBDA}}

@@ -37,13 +37,13 @@ def main(argv=None) -> None:
         from .routers.admin import compare_feeds
         top = int(argv[1]) if len(argv) > 1 else 20
         with Session(engine) as s:
-            print(json.dumps(compare_feeds(top=top, category=None, session=s), indent=2, ensure_ascii=False))
+            print(json.dumps(compare_feeds(top=top, category=None, per_egora_top=5, session=s), indent=2, ensure_ascii=False))
     elif cmd == "score":
-        from . import ranking
+        from . import diversity
         from .services import score_text
         text = " ".join(argv[1:])
         v, a, args, name = score_text(text)
-        print(json.dumps({"scorer": name, "valence": v, "arousal": a, "args": args, "heat": ranking.heat(v, a)}, indent=2))
+        print(json.dumps({"scorer": name, "valence": v, "arousal": a, "args": args, "zone": diversity.zone_score(v, a)}, indent=2))
     else:
         print(__doc__)
 

@@ -39,9 +39,9 @@ Every formula, constant and a worked example: [CALCULS.md](CALCULS.md).
 | **Agreement gauge** on posts (-100 .. +100), totals never returned | `models.Vote` | `PUT /api/posts/{id}/agreement` `{"agreement": -30}`, `DELETE` to clear |
 | **Anonymous pseudonyms** (no e-mail, no real name) | `auth.py` | `POST /api/auth/anonymous` → bearer token |
 | **Media accounts** (labelled, same ranking rules) | `User.is_media` | `POST /api/admin/media` |
-| **Bridging ranking** | `ranking.py`, `bridging.py` | `GET /api/egoras/{id}/feed?mode=egoras\|classic\|chrono`, `GET /api/feed` |
-| **"Why am I seeing this?"** | `ranking.why` | `why` field on every post |
-| **Nothing deleted**: heated posts are just not boosted | `ranking.not_boosted` | `not_boosted` list in feeds, still in `chrono` |
+| **Egoras ranking** (tone zone, bridging, opinion diversity) | `diversity.py`, `bridging.py` | `GET /api/egoras/{id}/feed?mode=egoras\|classic\|chrono`, `GET /api/feed` |
+| **"Why am I seeing this?"** | `diversity.why`, `ranking.why` | `why` field on every post |
+| **Nothing deleted**: off-zone, one-camp posts are just not boosted | `diversity.gated_out` | `not_boosted` list in feeds, still in `chrono` |
 | **Community notes** with bridging | `bridging.note_status` | `POST /api/posts/{id}/notes`, `PUT /api/notes/{id}/rating` |
 | **Demogora** (daily parliamentary agenda, one egora per amendment) | `routers/demogora.py` | `GET /api/demogora?date=`, `POST /api/admin/demogora` |
 | **Mirror** before publishing (soft friction, never blocks) | `ranking.mirror` | `POST /api/score` |
@@ -54,14 +54,19 @@ Admin endpoints need the header `X-Admin-Token` (default `dev-admin-token`, set 
 
 ### The ranking
 
+Three steps (`app/diversity.py`, sources and our own choices in [CALCULS.md](CALCULS.md) §7):
 ```
-score = 0.40 · bridging + 0.25 · argumentation + 0.20 · (1 − heat)
-      + 0.05 · positive energy + 0.10 · freshness
-heat  = sigmoid(10·(arousal − 0.65)) · sigmoid(10·(−valence − 0.4))
+1. zone      = 1 inside the recommended valence/arousal ellipse of coefs.png, Gaussian decay outside
+2. relevance = (0.2 + 0.8 · zone) × (0.50 · bridging + 0.30 · argumentation + 0.20 · freshness)
+3. order     = Maximal Marginal Relevance over the authors' gauge positions (λ = 0.7),
+               so the top of the feed covers several opinion camps
 ```
-`heat` is only high when a post is **both** very energetic and very negative, so firm, argued
-disagreement is not penalised, and positive energy is slightly favoured. A post with
-`heat > 0.5` and `bridging < 0.3` is **not boosted** (it stays public). Same formula as the demo's `app.js`.
+A post with `zone < 0.3` and `bridging < 0.3` is **not boosted** (it stays public). Approval by
+several camps overrides the tone. The same zone is the only tone criterion everywhere: mirror,
+thermometer and the demo's synthesis use it too.
+
+`GET /api/stats/compare?top=10` compares classic and Egoras (camps represented, camp entropy,
+pour/contre balance, intra-list diversity, zone, share off zone, bridging, argumentation).
 
 **Gauge and camps**: positions are a gauge from -100 (fully contre) to +100 (fully pour), 0 = undecided.
 For bridging it is cut into 5 camps: fortement contre (≤ -60), plutôt contre, partagé (-20..20),
@@ -93,8 +98,9 @@ on the dataset (`lexicon_fr_quantiles.json`) before the ranking uses them. Same 
 scale. The uncalibrated spec is `app.scoring.lexicon:WordMedianScorer`.
 
 Known limits: function words (incl. "pas") are not scored, so negation is ignored; punctuation,
-capitals and emojis don't count; the learned arousal is weak for insults. On the demo posts it
-flags 1 of the 4 rants as "heated" (the others still rank low because no other camp approves them).
+capitals and emojis don't count; the learned arousal is weak for insults. The calibrated values
+are spread wide, so about half of the seed posts (some calm, argued ones too) land outside the
+tone zone; bridging keeps those boosted.
 
 Rebuild the lexicon from the CSVs: `pip install pandas scipy scikit-learn && python tools/build_lexicon.py ../../data`
 

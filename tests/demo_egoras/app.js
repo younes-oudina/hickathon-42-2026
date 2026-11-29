@@ -54,38 +54,58 @@
   const catOf = id => D.categories.find(c => c.id === id);
 
   // ---------- ranking ----------
-  const sig = x => 1 / (1 + Math.exp(-x));
-  function heat(p) {            // "emballement": only high when arousal is high AND valence very negative
-    return sig(10 * (p.arousal - 0.65)) * sig(10 * (-p.valence - 0.4));
+  // Egoras ranking (same as the server's app/diversity.py, explained in CALCULS.md):
+  // 1) tone zone of coefs.png as a pre-criterion, 2) debate quality, 3) MMR opinion diversity.
+  const ZONE = { v: 0.72, a: 0.50, rv: 0.20, ra: 0.25, decay: 0.75, floor: 0.2, gate: 0.3, bridgingGate: 0.3 };
+  function zoneScore(p) {      // 1 inside the recommended ellipse (valence on 0..1), Gaussian decay outside
+    const d = Math.hypot(((p.valence + 1) / 2 - ZONE.v) / ZONE.rv, (p.arousal - ZONE.a) / ZONE.ra);
+    return d <= 1 ? 1 : Math.exp(-((d - 1) ** 2) / (2 * ZONE.decay ** 2));
   }
-  // recommended tone zone: ellipse in the model's 0..1 scale for BOTH valence and arousal
-  // (valence 0.52..0.92, arousal 0.25..0.75). Posts store valence in -1..1, converted below.
-  // 1 inside, then decreases smoothly towards a floor of 0.1 with the distance (same as ranking.py).
-  const ZONE = { cv: 0.72, ca: 0.5, rv: 0.2, ra: 0.25, falloff: 0.2, floor: 0.1 };
-  function zoneScore(p) {
-    const dv = (p.valence + 1) / 2 - ZONE.cv, da = p.arousal - ZONE.ca;
-    const d = Math.hypot(dv / ZONE.rv, da / ZONE.ra);
-    if (d <= 1) return 1;
-    const dist = Math.hypot(dv, da) * (1 - 1 / d);
-    return ZONE.floor + (1 - ZONE.floor) * Math.exp(-((dist / ZONE.falloff) ** 2));
-  }
+  const zoneWeight = p => ZONE.floor + (1 - ZONE.floor) * zoneScore(p);
   function components(p) {
-    return {
-      bridging: p.bridging,
-      args: p.args,
-      zone: zoneScore(p),
-      fresh: Math.exp(-p.ageH / 12)
-    };
+    return { bridging: p.bridging, args: p.args, fresh: Math.exp(-p.ageH / 12) };
   }
-  const W = { bridging: 0.40, args: 0.25, zone: 0.25, fresh: 0.10 };
-  const egorasScore = p => { const c = components(p); return Object.keys(W).reduce((s, k) => s + W[k] * c[k], 0); };
+  const W = { bridging: 0.50, args: 0.30, fresh: 0.20 };
+  const quality = p => { const c = components(p); return Object.keys(W).reduce((s, k) => s + W[k] * c[k], 0); };
+  const egorasScore = p => zoneWeight(p) * quality(p);
   const classicScore = p => p.engagement / Math.pow(p.ageH + 2, 0.8);
-  const notBoosted = p => heat(p) > 0.5 && p.bridging < 0.3;
+  const notBoosted = p => zoneScore(p) < ZONE.gate && p.bridging < ZONE.bridgingGate;
+
+  const MMR_LAMBDA = 0.7, SIM_WIDTH = 40;
+  function similarity(a, b) {   // opinion similarity of two authors from their gauges
+    const g1 = postGauge(a), g2 = postGauge(b);
+    if (g1 == null || g2 == null) return 0.5;
+    return Math.exp(-(((g1 - g2) / SIM_WIDTH) ** 2) / 2);
+  }
+  function mmr(posts) {         // Maximal Marginal Relevance (Carbonell & Goldstein 1998)
+    const pool = posts.slice(), chosen = [];
+    const top = Math.max(...pool.map(egorasScore), 0) || 1;
+    while (pool.length) {
+      let bi = 0, bg = -Infinity;
+      pool.forEach((p, i) => {
+        const red = chosen.length ? Math.max(...chosen.map(s => similarity(p, s))) : 0;
+        const g = MMR_LAMBDA * egorasScore(p) / top - (1 - MMR_LAMBDA) * red;
+        if (g > bg) { bg = g; bi = i; }
+      });
+      chosen.push(pool.splice(bi, 1)[0]);
+    }
+    return chosen;
+  }
 
   function rank(posts) {
     if (state.mode === "classic") return { top: posts.slice().sort((a, b) => classicScore(b) - classicScore(a)), low: [] };
-    const sorted = posts.slice().sort((a, b) => ((!!b.isNew) - (!!a.isNew)) || (egorasScore(b) - egorasScore(a)));
-    return { top: sorted.filter(p => !notBoosted(p)), low: sorted.filter(notBoosted) };
+    const mine = posts.filter(p => p.isNew), rest = posts.filter(p => !p.isNew);
+    const top = mine.concat(mmr(rest.filter(p => !notBoosted(p))));
+    const seen = new Set();
+    top.forEach((p, i) => {     // remember which post brought a new opinion camp to the feed
+      const g = postGauge(p);
+      p._newCamp = null;
+      if (g == null || p.isNew) return;
+      const c = gaugeLabel(g);
+      if (!seen.has(c) && i > 0) p._newCamp = c;
+      seen.add(c);
+    });
+    return { top, low: rest.filter(notBoosted).sort((a, b) => egorasScore(b) - egorasScore(a)) };
   }
 
   function whyReasons(p) {
@@ -93,20 +113,22 @@
     if (p.isNew) return ["Votre message : il apparaît d'abord pour vous, puis sera classé comme les autres quand il aura reçu des évaluations."];
     if (state.mode === "classic") {
       r.push(`Parce qu'il fait réagir : ${fmt(p.engagement)} interactions.`);
-      if (heat(p) > 0.5) r.push("Les messages en colère génèrent plus d'interactions, donc le fil classique les pousse.");
+      if (zoneScore(p) < ZONE.gate) r.push("Les messages hostiles ou très agités génèrent plus d'interactions, donc le fil classique les pousse.");
       return r;
     }
     if (notBoosted(p)) {
-      r.push("Non mis en avant : ton très hostile, peu d'arguments, et approuvé par un seul camp.");
+      r.push("Non mis en avant : ton loin de la zone recommandée (très négatif ou très agité) et approuvé par un seul camp.");
       r.push("Il n'est pas supprimé : il reste public, sur le profil de son auteur et dans le fil chronologique.");
       return r;
     }
+    if (p._newCamp) r.push(`Diversité des opinions : premier message « ${p._newCamp} » de ce fil.`);
     if (p.camps >= 3) r.push(`Jugé utile par des personnes de ${p.camps} camps qui sont d'habitude en désaccord.`);
     else if (p.camps === 2) r.push("Jugé utile par des personnes de 2 camps différents.");
     if (p.args >= 0.7) r.push("Argumenté : raisons explicites, exemples ou sources.");
     const z = zoneScore(p);
-    if (z >= 0.999) r.push("Ton dans la zone recommandée (posé ou positif, sans emballement).");
+    if (z >= 0.999) r.push("Ton dans la zone recommandée : plutôt positif, énergie modérée.");
     else if (z >= 0.5) r.push("Ton proche de la zone recommandée.");
+    else if (z < ZONE.gate) r.push("Ton loin de la zone recommandée, mais approuvé par plusieurs camps : il reste mis en avant.");
     if (p.media) r.push("Compte média labellisé : mêmes règles de classement que tout le monde, aucune priorité payée.");
     if (p.note) r.push("Une note de la communauté ajoute du contexte.");
     if (!r.length) r.push("Message récent dans une egora que vous suivez.");
@@ -133,10 +155,11 @@
   }
   function mirrorMessage(s, len) {
     if (len < 8) return { cls: "", text: "Le miroir analyse le ton de votre message pendant que vous écrivez. Il ne bloque jamais rien." };
-    if (heat(s) > 0.5) return { cls: "hot", text: "Votre message est très énergique et négatif. Il sera publié, mais peu mis en avant. Voulez-vous le reformuler ? Vous pouvez aussi publier tel quel." };
-    if (s.args < 0.35) return { cls: "warn", text: "Ton plutôt posé. Ajouter une raison (« parce que… », un exemple, une source) aide les autres camps à vous lire." };
-    if (Math.max(0, s.valence) * s.arousal > 0.3) return { cls: "good", text: "Message énergique et positif, et argumenté. Parfait pour faire avancer le débat." };
-    return { cls: "good", text: "Ton posé et argumenté. Ce type de message a le plus de chances d'être jugé utile par plusieurs camps." };
+    const z = zoneScore(s);
+    if (z < ZONE.gate) return { cls: "hot", text: "Votre ton est loin de la zone recommandée (très négatif ou très agité). Le message sera publié, mais peu mis en avant tant que plusieurs camps ne l'approuvent pas. Voulez-vous le reformuler ? Vous pouvez aussi publier tel quel." };
+    if (s.args < 0.35) return { cls: "warn", text: "Ajouter une raison (« parce que… », un exemple, une source) aide les autres camps à vous lire." };
+    if (z >= 0.999) return { cls: "good", text: "Ton dans la zone recommandée et argumenté. Ce type de message a le plus de chances d'être jugé utile par plusieurs camps." };
+    return { cls: "good", text: "Ton proche de la zone recommandée, et argumenté." };
   }
 
   // ---------- helpers ----------
@@ -236,7 +259,7 @@
         </div>
         <div class="mode-note ${state.mode}">${state.mode === "classic"
           ? "<strong>Fil classique :</strong> mêmes messages, triés par engagement, compteurs de likes visibles. La colère monte."
-          : "<strong>Fil Egoras :</strong> classé par rapprochement, argumentation et ton. Aucun compteur de likes."}</div>` : ""}`;
+          : "<strong>Fil Egoras :</strong> classé par ton, rapprochement et argumentation, puis diversifié entre les camps. Aucun compteur de likes."}</div>` : ""}`;
     document.body.dataset.mode = state.mode;
   }
 
@@ -247,10 +270,11 @@
     const classic = state.mode === "classic";
     const open = state.openWhy.has(p.id);
     const c = components(p);
-    const bars = Object.keys(W).map(k => {
-      const label = { bridging: "Rapprochement", args: "Argumentation", zone: "Ton recommandé", fresh: "Fraîcheur" }[k];
-      return `<div class="bar"><span>${label}</span><i style="--v:${(c[k] * 100).toFixed(0)}%"></i><b>× ${W[k].toFixed(2)}</b></div>`;
-    }).join("");
+    const bars = `<div class="bar"><span>Zone de ton</span><i style="--v:${(zoneScore(p) * 100).toFixed(0)}%"></i><b>poids ${zoneWeight(p).toFixed(2)}</b></div>` +
+      Object.keys(W).map(k => {
+        const label = { bridging: "Rapprochement", args: "Argumentation", fresh: "Fraîcheur" }[k];
+        return `<div class="bar"><span>${label}</span><i style="--v:${(c[k] * 100).toFixed(0)}%"></i><b>× ${W[k].toFixed(2)}</b></div>`;
+      }).join("");
     return `
     <article class="post ${notBoosted(p) && !classic ? "dim" : ""} ${p.isNew ? "new" : ""}" data-id="${p.id}">
       ${avatar(p.author, p.media)}
@@ -277,7 +301,8 @@
         </div>
         ${open ? `<div class="why">
             <ul>${whyReasons(p).map(r => `<li>${esc(r)}</li>`).join("")}</ul>
-            ${!classic && !p.isNew ? `<div class="bars">${bars}<div class="bar total"><span>Score Egoras</span><b>${egorasScore(p).toFixed(2)}</b></div></div>
+            ${!classic && !p.isNew ? `<div class="bars">${bars}<div class="bar total"><span>Poids zone × qualité</span><b>${egorasScore(p).toFixed(2)}</b></div></div>
+            <small>Ensuite le fil alterne les camps (diversité des opinions) : un message proche d'un camp déjà affiché plus haut descend un peu.</small>
             <small>Mesures du modèle : valence ${p.valence.toFixed(2)}, arousal ${p.arousal.toFixed(2)}, zone de ton ${zoneScore(p).toFixed(2)}.</small>` : ""}
           </div>` : ""}
       </div>
@@ -310,10 +335,10 @@
   }
 
   function thermo(posts) {
-    const avg = posts.length ? posts.reduce((s, p) => s + heat(p), 0) / posts.length : 0;
-    const label = avg < 0.15 ? "Débat serein" : avg < 0.3 ? "Débat animé" : "Le débat chauffe";
-    return `<div class="thermo" title="Emballement moyen mesuré par le modèle valence/arousal">
-      <span>🌡️ ${label}</span><div class="gauge"><i style="--v:${Math.min(100, avg * 200).toFixed(0)}%"></i></div></div>`;
+    const avg = posts.length ? posts.reduce((s, p) => s + zoneScore(p), 0) / posts.length : 1;   // mean tone-zone score
+    const label = avg >= 0.7 ? "Ton constructif" : avg >= 0.4 ? "Ton mitigé" : "Ton tendu";
+    return `<div class="thermo" title="Part du débat hors de la zone de ton recommandée (modèle valence/arousal)">
+      <span>🌡️ ${label}</span><div class="gauge"><i style="--v:${((1 - avg) * 100).toFixed(0)}%"></i></div></div>`;
   }
 
   function composer(egoraId) {
@@ -360,8 +385,8 @@
   }
 
   // ---------- citizens' synthesis: best-argued messages of each group (no AI) ----------
-  // A hostile or argument-free message weighs ~0 here (it still counts in the pour/contre split above).
-  const synthWeight = p => (1 - heat(p)) * p.args;
+  // An off-zone or argument-free message weighs little here (it still counts in the pour/contre split above).
+  const synthWeight = p => zoneWeight(p) * p.args;
   const SYNTH_GROUPS = [
     ["pour", "Pour : les arguments les plus solides", "lp"],
     ["contre", "Contre : les arguments les plus solides", "lc"],
@@ -379,7 +404,7 @@
         `<li><span>« ${esc(cut(p.text))} »</span><span class="sa-srcs"><button type="button" class="sa-src" data-goto="${p.id}" title="Voir le message">${esc(p.author)}</button></span></li>`).join("")}</ul></div>` : "";
     }).join("");
     const plural = (n, s, p) => n > 1 ? p : s;
-    const foot = "Extraits des messages les plus argumentés de chaque groupe, classés par (1 − emballement) × argumentation."
+    const foot = "Extraits des messages les plus argumentés de chaque groupe, classés par poids de la zone de ton × argumentation."
       + (dropped ? ` ${dropped} message${plural(dropped, "", "s")} très virulent${plural(dropped, "", "s")} ou sans argument ${plural(dropped, "n'apparaît", "n'apparaissent")} pas ici, mais ${plural(dropped, "compte", "comptent")} dans la répartition.` : "");
     return groups ? `<div class="sa">${groups}<small>${foot}</small></div>` : "";
   }
@@ -471,8 +496,8 @@
     html += `<div class="panel algo"><h3>Comment est classé ce fil ?</h3>
       ${state.mode === "classic"
         ? `<p>Fil classique : tri par <strong>engagement</strong> (likes, partages, réponses). C'est ce que font la plupart des réseaux : la colère fait réagir, donc elle monte.</p>`
-        : `<p class="formula">score = 0,40 · rapprochement<br>+ 0,25 · argumentation<br>+ 0,25 · zone de ton<br>+ 0,10 · fraîcheur</p>
-           <p>La <strong>zone de ton</strong> vient du modèle valence/arousal : une zone (posé ou positif, jusqu'à l'enthousiasme) vaut 1, et plus le ton d'un message s'en éloigne, moins il est mis en avant. Rien n'est supprimé, ce qui est hostile n'est juste pas poussé.</p>`}
+        : `<p class="formula">1. zone de ton (valence, arousal)<br>2. qualité = 0,50 · rapprochement<br>&nbsp;&nbsp;+ 0,30 · argumentation<br>&nbsp;&nbsp;+ 0,20 · fraîcheur<br>score = (0,2 + 0,8 · zone) × qualité<br>3. diversité : on alterne les camps</p>
+           <p>La <strong>zone de ton</strong> vient du modèle valence/arousal : plutôt positif, énergie modérée. Un message hors zone et approuvé par un seul camp n'est pas poussé, mais rien n'est supprimé. Puis le fil alterne les positions de la jauge pour montrer plusieurs opinions.</p>`}
     </div>`;
     html += adCard(id ? egoraById(id).cat : "philosophie", 1, false);
     html += `<div class="rc-footer"><a href="apropos.html">Qu'est-ce qu'Egoras ?</a> · <span>Démo, données fictives</span> · <span>Hi!ckathon #7</span></div>`;

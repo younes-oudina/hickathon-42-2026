@@ -6,7 +6,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 
 from sqlmodel import Session, select
 
-from . import bridging, gauge as gauge_mod, ranking
+from . import bridging, diversity, gauge as gauge_mod, ranking
 from .config import settings
 from .models import CommunityNote, Egora, NoteRating, Position, Post, User, Vote, as_utc, utcnow
 from .scoring import argumentation_score, get_scorer, to_tone
@@ -89,8 +89,19 @@ def rank_input(p: Post, s: PostStats, now: Optional[datetime] = None) -> ranking
     return ranking.RankInput(p.valence, p.arousal, p.args, s.bridging, age_hours(p.created_at, now), s.engagement)
 
 
-def serialize(p: Post, s: PostStats, author: User, mode: str, my_vote: Optional[int] = None, now: Optional[datetime] = None) -> dict:
+def item(p: Post, s: PostStats, now: Optional[datetime] = None) -> diversity.Item:
+    return diversity.Item(p.valence, p.arousal, p.args, s.bridging, age_hours(p.created_at, now), p.gauge)
+
+
+def serialize(p: Post, s: PostStats, author: User, mode: str, my_vote: Optional[int] = None, now: Optional[datetime] = None,
+              new_camp_label: Optional[str] = None) -> dict:
     ri = rank_input(p, s, now)
+    it = item(p, s, now)
+    score, boosted = diversity.relevance(it), not diversity.gated_out(it)
+    if mode == "egoras":
+        why = diversity.why(it, s.camps, author.is_media, s.note is not None, new_camp_label)
+    else:
+        why = ranking.why(ri, mode)
     return {
         "id": p.id,
         "egora_id": p.egora_id,
@@ -104,13 +115,13 @@ def serialize(p: Post, s: PostStats, author: User, mode: str, my_vote: Optional[
         "age_hours": round(ri.age_hours, 3),
         "reply_count": s.reply_count,
         "tone": {"valence": round(p.valence, 3), "arousal": round(p.arousal, 3),
-                 "heat": round(ranking.heat(p.valence, p.arousal), 3), "scorer": p.scorer},
+                 "zone": round(diversity.zone_score(p.valence, p.arousal), 3), "scorer": p.scorer},
         "args": round(p.args, 3),
         "bridging": round(s.bridging, 3),
         "camps": s.camps,
-        "score": round(ranking.egoras_score(ri), 4),
-        "boosted": not ranking.not_boosted(ri),
-        "why": ranking.why(ri, s.camps, author.is_media, s.note is not None, mode),
+        "score": round(score, 4),
+        "boosted": boosted,
+        "why": why,
         "note": s.note,
         "my_agreement": my_vote,
         # Like/dislike counts are deliberately absent.
@@ -135,32 +146,45 @@ def ranked_feed(session: Session, posts: List[Post], mode: str, viewer: Optional
         top, low = sorted(posts, key=lambda p: -ranking.classic_score(ri(p))), []
     elif mode == "chrono":
         top, low = sorted(posts, key=lambda p: as_utc(p.created_at), reverse=True), []
-    else:
-        ordered = sorted(posts, key=lambda p: -ranking.egoras_score(ri(p)))
+    else:   # Egoras: tone zone (pre-criterion) -> quality -> MMR opinion diversity, see diversity.py
+        items = {p.id: item(p, stats[p.id], now) for p in posts}
+        rel = {pid: diversity.relevance(it) for pid, it in items.items()}
+        kept = [p for p in posts if not diversity.gated_out(items[p.id])]
+        low = sorted((p for p in posts if diversity.gated_out(items[p.id])), key=lambda p: -rel[p.id])
+        top = diversity.mmr(kept, lambda p: rel[p.id], lambda p: p.gauge)
+    if mode == "egoras" and viewer:
         # The viewer's own fresh posts show first for them (like the demo).
-        if viewer:
-            ordered.sort(key=lambda p: not (p.author_id == viewer.id and age_hours(p.created_at, now) < 0.25))
-        top = [p for p in ordered if not ranking.not_boosted(ri(p))]
-        low = [p for p in ordered if ranking.not_boosted(ri(p))]
+        top.sort(key=lambda p: not (p.author_id == viewer.id and age_hours(p.created_at, now) < 0.25))
+
+    new_camp: Dict[int, str] = {}
+    if mode == "egoras":
+        seen = set()
+        for i, p in enumerate(top):
+            if p.gauge is None:
+                continue
+            c = gauge_mod.camp_of(p.gauge)
+            if c not in seen and i > 0:
+                new_camp[p.id] = gauge_mod.label(p.gauge)
+            seen.add(c)
 
     def ser(p: Post) -> dict:
-        return serialize(p, stats[p.id], authors[p.author_id], mode, mine.get(p.id), now)
+        return serialize(p, stats[p.id], authors[p.author_id], mode, mine.get(p.id), now, new_camp.get(p.id))
 
     return {"mode": mode, "top": [ser(p) for p in top], "not_boosted": [ser(p) for p in low]}
 
 
 def thermometer(session: Session, egora: Egora) -> dict:
     posts = session.exec(select(Post).where(Post.egora_id == egora.id)).all()
-    heats = [ranking.heat(p.valence, p.arousal) for p in posts]
-    avg = sum(heats) / len(heats) if heats else 0.0
+    zones = [diversity.zone_score(p.valence, p.arousal) for p in posts]
+    avg = sum(zones) / len(zones) if zones else 1.0
     now = utcnow()
     buckets: Dict[int, List[float]] = defaultdict(list)
-    for p, h in zip(posts, heats):
+    for p, z in zip(posts, zones):
         age = age_hours(p.created_at, now)
         if age < 24:
-            buckets[int(age)].append(h)
-    timeline = [{"hours_ago": k, "avg_heat": round(sum(v) / len(v), 3), "posts": len(v)} for k, v in sorted(buckets.items())]
-    return {"egora_id": egora.id, "avg_heat": round(avg, 3), "label": ranking.thermometer_label(avg),
+            buckets[int(age)].append(z)
+    timeline = [{"hours_ago": k, "avg_zone": round(sum(v) / len(v), 3), "posts": len(v)} for k, v in sorted(buckets.items())]
+    return {"egora_id": egora.id, "avg_zone": round(avg, 3), "label": ranking.thermometer_label(avg),
             "posts": len(posts), "last_24h": timeline}
 
 

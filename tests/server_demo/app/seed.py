@@ -92,7 +92,7 @@ def seed(session: Session, rng_seed: int = 42) -> dict:
         if not p.get("stance"):
             continue
         key = (u.id, p["egora"])
-        if key not in gauge_of:   # heated rants sit at the ends of the gauge
+        if key not in gauge_of:   # rants sit at the ends of the gauge
             gauge_of[key] = gauge_for(p["stance"], extreme=p["arousal"] > 0.8 and p["valence"] < 0)
             session.add(Position(user_id=u.id, egora_id=p["egora"], gauge=gauge_of[key]))
         post_gauge[p["id"]] = gauge_of[key]

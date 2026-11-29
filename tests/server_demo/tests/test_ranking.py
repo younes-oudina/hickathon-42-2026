@@ -2,18 +2,19 @@ from app import bridging, ranking
 from app.ranking import RankInput
 
 
-def test_heat_needs_both_high_arousal_and_negative_valence():
-    assert ranking.heat(-0.9, 0.95) > 0.9          # hateful rant
-    assert ranking.heat(-0.4, 0.35) < 0.1          # firm, calm disagreement is not "heat"
-    assert ranking.heat(0.8, 0.95) < 0.05          # enthusiastic, not heated
+def test_mirror_and_thermometer_use_the_tone_zone():
+    assert ranking.mirror(-0.9, 0.95, 0.0, 40)["level"] == "hot"         # far from the zone
+    assert ranking.mirror(0.44, 0.5, 0.8, 40)["level"] == "good"         # zone centre, argued
+    assert ranking.thermometer_label(0.9) == "constructif" and ranking.thermometer_label(0.1) == "tendu"
 
 
 def test_argued_disagreement_beats_rant():
-    argued = RankInput(valence=-0.3, arousal=0.4, args=0.85, bridging=0.7, age_hours=3)
-    rant = RankInput(valence=-0.95, arousal=0.95, args=0.0, bridging=0.05, age_hours=0.5, engagement=4000)
-    assert ranking.egoras_score(argued) > ranking.egoras_score(rant)
-    assert ranking.classic_score(rant) > ranking.classic_score(argued)   # the problem we fix
-    assert ranking.not_boosted(rant) and not ranking.not_boosted(argued)
+    from app import diversity as d
+    argued = d.Item(valence=-0.3, arousal=0.4, args=0.85, bridging=0.7, age_hours=3, gauge=-50)
+    rant = d.Item(valence=-0.95, arousal=0.95, args=0.0, bridging=0.05, age_hours=0.5, gauge=90)
+    assert d.relevance(argued) > d.relevance(rant)
+    assert d.gated_out(rant) and not d.gated_out(argued)
+    assert ranking.classic_score(RankInput(-0.95, 0.95, 0, 0.05, 0.5, 4000)) > ranking.classic_score(RankInput(-0.3, 0.4, 0.85, 0.7, 3, 40))
 
 
 def test_bridging_rewards_cross_camp_approval():
